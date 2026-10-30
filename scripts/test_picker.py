@@ -2,7 +2,7 @@ import sys, os, time, json, threading, http.server, functools, zipfile, io
 from playwright.sync_api import sync_playwright
 
 D = sys.argv[1]
-ROOT = D + '/picker'
+ROOT = D + '/page'
 OUT = D + '/shots'
 os.makedirs(OUT, exist_ok=True)
 TEAM, ADMIN = os.environ['TEAM_PW'], os.environ['ADMIN_PW']

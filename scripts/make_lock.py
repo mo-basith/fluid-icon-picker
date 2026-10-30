@@ -1,4 +1,4 @@
-"""Write picker/data/lock.json: password hashes only, and the Fluid Icons list encrypted with the admin password.
+"""Write page/data/lock.json: password hashes only, and the Fluid Icons list encrypted with the admin password.
 Passwords come from the environment (TEAM_PW, ADMIN_PW) and are never written anywhere."""
 import os, sys, json, base64, hashlib
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -22,13 +22,14 @@ if old:
 else:
     ts, as_, fs = os.urandom(16), os.urandom(16), os.urandom(16)
 iv = os.urandom(12)
-plain = json.dumps(json.load(open(D + '/picker/fluid_list.json')), separators=(',', ':')).encode()
+plain = json.dumps(json.load(open(D + '/scripts/fluid_list.json')), separators=(',', ':')).encode()
 ct = AESGCM(kdf(admin, fs)).encrypt(iv, plain, None)
 out = {'iter': IT,
        'team': {'salt': b64(ts), 'hash': b64(kdf(team, ts))},
        'admin': {'salt': b64(as_), 'hash': b64(kdf(admin, as_))},
        'fluid': {'salt': b64(fs), 'iv': b64(iv), 'data': b64(ct)}}
-json.dump(out, open(D + '/picker/data/lock.json', 'w'))
-s = open(D + '/picker/data/lock.json').read()
+LOCK = D + '/page/data/lock.json'
+json.dump(out, open(LOCK, 'w'))
+s = open(LOCK).read()
 assert team not in s and admin not in s
 print('ok', len(s))

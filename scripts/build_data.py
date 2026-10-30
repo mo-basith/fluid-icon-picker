@@ -1,9 +1,10 @@
 """Clean every Myicons SVG into compact path data + a search index for the picker page.
-Output (in OUT): index.json (one row per icon), cats.json, p/<n>.json (paths per category)."""
+Output (in OUT, default <workdir>/page/data): index.json (one row per icon), cats.json, p/<n>.json (paths per category)."""
 import sys, os, re, json, gzip
 from svgelements import SVG, Path, Shape, Move, Line, CubicBezier, QuadraticBezier, Arc, Close
 
-D, OUT = sys.argv[1], sys.argv[2]
+D = sys.argv[1]
+OUT = sys.argv[2] if len(sys.argv) > 2 else D + '/page/data'
 JAR = D + '/myicons/jar'
 os.makedirs(OUT + '/p', exist_ok=True)
 meta = json.load(gzip.open(JAR + '/META'))
