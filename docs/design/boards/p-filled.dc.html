@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Icon picker · Filled parts · on white</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/fluid/tokens.css">
+<link rel="stylesheet" href="ds/fluid/components/bundle.css">
+<script src="ds/fluid/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&amp;display=swap">
+<style>body{margin:0}*{box-sizing:border-box}button,input{font-family:inherit}a{color:#FAFAFA}</style>
+</helmet>
+<div style="width: 1440px; height: 900px; overflow: hidden; display: flex; flex-direction: column; background: #0A0A0A; color: #FAFAFA; font-family: Manrope, system-ui, sans-serif">
+<header style="display: flex; align-items: center; justify-content: space-between; padding: 16px 32px; background: #141414; border-bottom: 1px solid #262626; flex: none">
+<div style="display: flex; align-items: center; gap: 12px">
+<svg viewBox="0 0 112 80" width="39" height="28" role="img" aria-label="Pickyourtrail"><path fill="#FFFFFF" d="M109.621 33.784L84.444 4.054C82.674 1.892 79.952 0 76.822 0h-61.65C9.728 0 6.87 3.649 6.325 8.919L.065 71.08C-.615 75.811 4.148 80 9.047 80h22.864l6.533-51.892c.136-1.622.408-2.567 1.36-3.378.953-.811 2.042-1.216 3.403-1.216.953 0 1.633.135 2.314.54L75.87 36.081c1.769.676 2.994 2.297 2.994 4.19 0 1.891-1.225 3.513-2.994 4.188L51.237 55.27c-3.403 2.027-4.628 3.514-5.716 8.108L43.615 80H72.74c4.082 0 5.58-2.027 7.62-4.054l29.261-29.73c3.13-3.648 3.13-8.784 0-12.432z"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 18px; line-height: 26px; font-weight: 700; color: #FAFAFA">Icon picker</div>
+<div style="font-size: 12px; line-height: 18px; font-weight: 500; color: #A3A3A3">Myicons v1.35 · 15,542 icons</div>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<div style="display: flex; align-items: center; gap: 12px; font-size: 12px; line-height: 18px; font-weight: 500; color: #A3A3A3">
+<span style="display: flex; align-items: center; gap: 6px"><span style="min-width: 20px; height: 20px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2E2E2E; border-radius: 4px; background: #1F1F1F; color: #D4D4D4; font-size: 11px; font-weight: 700">/</span>Search</span>
+<span style="display: flex; align-items: center; gap: 6px"><span style="min-width: 20px; height: 20px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2E2E2E; border-radius: 4px; background: #1F1F1F; color: #D4D4D4; font-size: 11px; font-weight: 700">↵</span>Pick</span>
+<span style="display: flex; align-items: center; gap: 6px"><span style="min-width: 20px; height: 20px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2E2E2E; border-radius: 4px; background: #1F1F1F; color: #D4D4D4; font-size: 11px; font-weight: 700">C</span>Copy name</span>
+</div>
+<div style="display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; background: #1F1F1F; color: #A3A3A3; font-size: 14px; line-height: 20px; font-weight: 600"><x-import component-from-global-scope="Fluid.Icon" name="shield-check" size="{{s16}}"></x-import>Admin</div>
+<button style="height: 36px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border: 1px solid #2E2E2E; border-radius: 8px; background: #1F1F1F; color: #FAFAFA; font-size: 14px; line-height: 20px; font-weight: 600">Tray</button>
+</div>
+</header>
+<div style="flex: 1; min-height: 0; display: flex; gap: 24px; padding: 24px">
+<nav aria-label="Categories" style="width: 264px; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 12px; background: #141414; border: 1px solid #262626; border-radius: 16px; overflow: hidden">
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; height: 44px; flex: none; padding: 0 12px; border-radius: 10px; color: #D4D4D4; text-decoration: none; font-size: 14px; line-height: 20px; font-weight: 600"><span>All icons</span><span style="color: #A3A3A3; font-weight: 500">15,542</span></a>
+<div style="height: 1px; background: #262626; margin: 8px -12px"></div>
+<div style="padding: 4px 12px 8px; font-size: 11px; line-height: 16px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: #A3A3A3">Categories · 84</div>
+<sc-for list="{{cats}}" as="c" hint-placeholder-count="12">
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 44px; flex: none; padding: 0 12px; border-radius: 10px; background: {{c.bg}}; color: {{c.fg}}; text-decoration: none; font-size: 14px; line-height: 20px; font-weight: 600"><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{c.label}}</span><span style="color: {{c.countFg}}; font-weight: 500">{{c.count}}</span></a>
+</sc-for>
+</nav>
+<main style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 24px; background: #141414; border: 1px solid #262626; border-radius: 16px; overflow: hidden">
+<div style="display: flex; align-items: center; gap: 12px">
+<label style="flex: 1; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; background: #1F1F1F; border: 1px solid #1F1F1F; border-radius: 8px; color: #A3A3A3"><x-import component-from-global-scope="Fluid.Icon" name="search" size="{{s16}}"></x-import><input aria-label="Search icons" placeholder="Search by name or what it shows" style="flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: #FAFAFA; font-size: 14px; line-height: 20px; font-weight: 500"></label>
+<div role="group" aria-label="Preview size" style="display: flex; gap: 4px; padding: 4px; background: #1F1F1F; border-radius: 10px">
+<sc-for list="{{sizes}}" as="z" hint-placeholder-count="5">
+<button style="height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: {{z.bg}}; color: {{z.fg}}; font-size: 14px; font-weight: 600">{{z.label}}</button>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; font-size: 14px; line-height: 20px; font-weight: 500; color: #A3A3A3"><span>Social, Medias, Rewards · 40 icons</span><span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px"><span style="width: 6px; height: 6px; border-radius: 9999px; background: #86EFAC"></span>In Fluid Icons</span></div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{tiles}}" as="t" hint-placeholder-count="40">
+<button aria-label="{{t.label}}" style="position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px; background: {{t.bg}}; border: 1px solid {{t.edge}}; border-radius: 10px; color: #FAFAFA"><sc-if value="{{t.inFluid}}" hint-placeholder-val="{{no}}"><span aria-label="In Fluid Icons" style="position: absolute; top: 8px; right: 8px; width: 6px; height: 6px; border-radius: 9999px; background: #86EFAC"></span></sc-if><x-import component-from-global-scope="Fluid.Icon" name="{{t.icon}}" size="{{s24}}"></x-import><span style="max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; font-weight: 500; color: {{t.fg}}">{{t.label}}</span></button>
+</sc-for>
+</div>
+</main>
+<aside aria-label="Picked icon" style="width: 440px; flex: none; display: flex; flex-direction: column; gap: 24px; padding: 24px; background: #141414; border: 1px solid #262626; border-radius: 16px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: flex-start; justify-content: space-between">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="font-size: 20px; line-height: 26px; font-weight: 700; color: #FAFAFA">Medal, Prize, Reward</div>
+<div style="font-size: 14px; line-height: 20px; font-weight: 500; color: #A3A3A3">Social, Medias, Rewards</div>
+</div>
+<button aria-label="Close" style="width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: transparent; color: #A3A3A3"><x-import component-from-global-scope="Fluid.Icon" name="x" size="{{s20}}"></x-import></button>
+</div>
+<div style="display: flex; gap: 8px">
+<div style="display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: #262626; color: #D4D4D4; font-size: 12px; line-height: 18px; font-weight: 600">Not in Fluid Icons yet</div>
+<div style="display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: #2A2210; color: #FCD34D; font-size: 12px; line-height: 18px; font-weight: 600"><x-import component-from-global-scope="Fluid.Icon" name="info" size="{{s16}}"></x-import>Has filled parts</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<div style="font-size: 11px; line-height: 16px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: #A3A3A3">Sizes</div>
+<button role="switch" aria-checked="true" style="display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px 0 10px; border: 1px solid #FAFAFA; border-radius: 9999px; background: #2E2E2E; color: #FAFAFA; font-size: 12px; line-height: 18px; font-weight: 600">On white<span style="width: 28px; height: 18px; padding: 2px; display: flex; justify-content: flex-end; border-radius: 9999px; background: #FAFAFA"><span style="width: 14px; height: 14px; border-radius: 9999px; background: #0A0A0A"></span></span></button>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{fluidSizes}}" as="p" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 0 14px; background: #FFFFFF; border: 1px solid #FFFFFF; border-radius: 12px">
+<div style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: #322F50"><x-import component-from-global-scope="Fluid.Icon" name="star-filled" size="{{p.size}}" stroke-width="{{p.sw}}"></x-import></div>
+<div style="display: flex; flex-direction: column; align-items: center">
+<div style="font-size: 14px; line-height: 20px; font-weight: 600; color: #1F1F1F">{{p.label}}</div>
+<div style="font-size: 12px; line-height: 18px; font-weight: 500; color: #525252">{{p.stroke}}</div>
+</div>
+</div>
+</sc-for>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{extraSizes}}" as="p" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 0; background: #FFFFFF; border: 1px solid #FFFFFF; border-radius: 12px">
+<div style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: #322F50"><x-import component-from-global-scope="Fluid.Icon" name="star-filled" size="{{p.size}}" stroke-width="{{p.sw}}"></x-import></div>
+<div style="display: flex; flex-direction: column">
+<div style="font-size: 14px; line-height: 20px; font-weight: 600; color: #1F1F1F">{{p.label}}</div>
+<div style="font-size: 12px; line-height: 18px; font-weight: 500; color: #525252">{{p.stroke}}</div>
+</div>
+</div>
+</sc-for>
+</div>
+<div style="font-size: 12px; line-height: 18px; font-weight: 500; color: #A3A3A3">On white in neutral950, as Figma gets them. Solid parts stay filled.</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<button style="height: 44px; padding: 0 20px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 10px; background: #FAFAFA; color: #0A0A0A; font-size: 14px; line-height: 20px; font-weight: 700">Copy name</button>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<button aria-haspopup="menu" style="height: 40px; padding: 0 8px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #2E2E2E; border-radius: 10px; background: #1F1F1F; color: #FAFAFA; font-size: 14px; line-height: 20px; font-weight: 600"><x-import component-from-global-scope="Fluid.Icon" name="download" size="{{s16}}"></x-import>Download<x-import component-from-global-scope="Fluid.Icon" name="chevron-down" size="{{s16}}"></x-import></button>
+<button style="height: 40px; padding: 0 8px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #2E2E2E; border-radius: 10px; background: #1F1F1F; color: #FAFAFA; font-size: 14px; line-height: 20px; font-weight: 600"><x-import component-from-global-scope="Fluid.Icon" name="plus" size="{{s16}}"></x-import>Add to tray</button>
+</div>
+</div>
+<div style="padding-top: 16px; border-top: 1px solid #262626; font-size: 12px; line-height: 18px; font-weight: 500; color: #A3A3A3">social-medias-rewards/rating-13 · strokes and filled parts</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var names = ["star-filled", "star", "check", "circle-check", "shield-check", "bell", "eye", "ticket", "wallet", "chart", "user", "users", "user-plus", "mail", "camera", "globe", "home", "info", "plus", "pencil", "map-pin", "calendar", "clock", "sun", "moon", "sunrise", "sunset", "snowflake", "coffee", "headset", "search", "filter", "sliders", "list", "file", "file-text", "upload", "download", "refresh", "swap"];
+    var cats = [["Smart home", "40"], ["Smileys", "20"], ["Social, Media", "501"], ["Social,Medias,Rewards", "40"], ["Sport, Fitness", "120"], ["Support, Help, Question", "40"], ["Symbols", "20"], ["Table, Edit", "40"], ["Technology", "60"], ["Technology, Space", "20"], ["Text Editor", "120"], ["Transportation", "60"]];
+    return {
+      yes: true, no: false, s16: 16, s20: 20, s24: 24,
+      sizes: ["24", "20", "16", "32", "12"].map(function (s, i) { return {label: s, bg: i === 0 ? "#2E2E2E" : "transparent", fg: i === 0 ? "#FAFAFA" : "#A3A3A3"}; }),
+      cats: cats.map(function (c) {
+        var on = c[0] === "Social,Medias,Rewards";
+        return {label: c[0], count: c[1], bg: on ? "#2E2E2E" : "transparent", fg: on ? "#FAFAFA" : "#D4D4D4", countFg: on ? "#FAFAFA" : "#A3A3A3"};
+      }),
+      fluidSizes: [
+        {size: 24, label: "24 px", stroke: "Stroke 1.5"},
+        {size: 20, label: "20 px", stroke: "Stroke 1.3"},
+        {size: 16, label: "16 px", stroke: "Stroke 1.2"}
+      ],
+      extraSizes: [
+        {size: 32, sw: 1.35, label: "32 px", stroke: "Stroke 1.8 · extra"},
+        {size: 12, sw: 2, label: "12 px", stroke: "Stroke 1.0 · extra"}
+      ],
+      tiles: names.map(function (n, i) {
+        var on = i === 0;
+        return {icon: n, label: on ? "rating-13" : n, inFluid: !on && i % 4 === 1, bg: on ? "#262626" : "#141414", edge: on ? "#FAFAFA" : "#262626", fg: on ? "#FAFAFA" : "#A3A3A3"};
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>
