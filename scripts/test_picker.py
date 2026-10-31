@@ -1,149 +1,510 @@
-import sys, os, time, json, threading, http.server, functools, zipfile, io
+"""End-to-end test of the picker: builds the Next.js app, starts it, drives it in a headless browser.
+
+    TEAM_PW=... ADMIN_PW=... python3 scripts/test_picker.py [workdir] [--no-build] [--port 3100]
+
+Needs TEAM_PW and ADMIN_PW in the environment (typed in the terminal, never stored) and the server's own
+settings (TEAM_SALT, TEAM_HASH, ADMIN_SALT, ADMIN_HASH, SESSION_SECRET) in .env.local or the environment.
+Every check prints PASS or FAIL with its expected value; any FAIL (or crash) makes the run exit 1.
+Screenshots go to <workdir>/shots/.
+
+The expected numbers below come from running the original page's own search code (page/index.html) over
+data/ and from data/ itself. When the icon data or the Fluid list changes on purpose, update them here."""
+import sys, os, re, time, json, socket, shutil, signal, zipfile, subprocess, traceback, urllib.request, collections
 from playwright.sync_api import sync_playwright
 
-D = sys.argv[1]
-ROOT = D + '/page'
+args = [a for a in sys.argv[1:] if not a.startswith('--')]
+D = os.path.abspath(args[0]) if args else os.getcwd()
+BUILD = '--no-build' not in sys.argv
+PORT = int(sys.argv[sys.argv.index('--port') + 1]) if '--port' in sys.argv else 3100
 OUT = D + '/shots'
+URL = f'http://127.0.0.1:{PORT}'
 os.makedirs(OUT, exist_ok=True)
+
+for name in ('TEAM_PW', 'ADMIN_PW'):
+    if not os.environ.get(name):
+        sys.exit(f'{name} is not set. Type it into the terminal: export {name}=...  (it is never written to a file)')
 TEAM, ADMIN = os.environ['TEAM_PW'], os.environ['ADMIN_PW']
+if not os.path.exists(D + '/.env.local') and not all(os.environ.get(k) for k in ('TEAM_SALT', 'TEAM_HASH', 'ADMIN_SALT', 'ADMIN_HASH', 'SESSION_SECRET')):
+    sys.exit('The server settings are missing: create .env.local (see .env.example) or set them in the environment.')
 
-class Q(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *a): pass
-srv = http.server.ThreadingHTTPServer(('127.0.0.1', 8765), functools.partial(Q, directory=ROOT))
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-URL = 'http://127.0.0.1:8765/page.html'
-# the published page is wrapped in a skeleton; mimic it locally
-body = open(ROOT + '/index.html').read()
-open(ROOT + '/page.html', 'w').write('<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>' + body + '</body></html>')
+# ---------- expected values ----------
+ICONS, CATS, FLUID_LIST, FLUID_IN_ARROWS, CHUNKS = 15542, 85, 77, 8, 27
+COUNT_LINE = 'Myicons v1.35 · 15,542 icons'
+WRONG_HINT = 'That’s not the team password. Ask Nino for it.'
+SESSION_COOKIE = 'iconpicker_session'
+# query -> (icons found, first five names as admin sees them, the "also matching" words)
+SEARCH = {
+    'luggage': (30, ['travel-03', 'travel-04', 'baggage-add-plus', 'baggage-bags', 'baggage-cart'], ['baggage', 'suitcase']),
+    'lock': (240, ['interface-essential-188', 'shield-protected-checkmark.1', 'bank-lock', 'bank-lock-protection-circle', 'credit-card-lock'], []),
+    'lugage': (30, ['travel-03', 'travel-04', 'baggage-add-plus', 'baggage-bags', 'baggage-cart'], ['luggage', 'baggage', 'suitcase']),
+    'flight seat': (0, [], ['plane', 'airplane', 'chair']),
+    'zeppelin': (0, [], []),
+    'refund': (8, ['credit-card-repeat-refund', 'basket-refund', 'basket-refund.1', 'buyer-bag-refund', 'recipe-refund'], ['money back']),
+    'cab': (97, ['car.2', 'cable-car', 'cable-car.1', 'car', 'car-cargo'], ['taxi', 'car']),
+    'suitcase work job': (7, ['suitcase-job-work-checkmark', 'suitcase-work-job', 'suitcase-work-job-document', 'suitcase-work-job-document-group', 'suitcase-work-job-mail-group'], ['luggage', 'baggage']),
+    'bag': (294, ['travel-03', 'baggage-bags', 'money-bag-checkmark', 'money-bag-percent', 'animal-print-bag'], []),
+    'plane': (48, ['airplane-plane-big', 'airplane-plane-insurance-right-shield', 'plane', 'plane-board-gate-right-arrow', 'plane-boarding-pass'], ['airplane']),
+    'hotel': (53, ['hotel', 'hotel-booklet', 'hotel-building', 'hotel-building-modern', 'hotel-building-tree'], []),
+    'user': (265, ['user-profile.10', 'users-07', 'users-09', 'bank-customer-user', 'bank-ustomer-user'], []),
+    'money back': (1, ['money-banknote-back'], []),
+    'medal': (27, ['animal-print-medal', 'award-medal-1', 'award-medal-1-plus', 'award-medal-1-xmark', 'browser-internet-web-medal-centre'], []),
+}
+TEAM_FIRST = {'suitcase work job': ['suitcase-job-work-checkmark', 'suitcase-work-job']}   # team has no Fluid-first ranking
+TEAM_PICK = 'office-work/suitcase-job-work-checkmark'
+KEY_PICK = 'travel/baggage-pin'                                  # "luggage", ArrowDown, ArrowRight, Enter
+PLANE_FIRST4 = ['airplane-plane-big', 'airplane-plane-insurance-right-shield', 'plane', 'plane-board-gate-right-arrow']
+FILLED = ('social-medias-rewards/social-medias-rewards-rating-13', 'Medal, Prize, Reward')   # the one icon in "medal" with filled parts
+ALL_SIZES = [24, 20, 16, 32, 12]
 
+# ---------- checking ----------
+FAILS, PASSES = [], 0
+
+def check(name, actual, expected):
+    global PASSES
+    ok = actual == expected
+    PASSES += ok
+    print(('PASS  ' if ok else 'FAIL  ') + name + ('' if ok else f'\n        expected: {expected!r}\n        actual:   {actual!r}'))
+    if not ok: FAILS.append(name)
+
+def truth(name, cond, detail=''):
+    global PASSES
+    PASSES += bool(cond)
+    print(('PASS  ' if cond else 'FAIL  ') + name + ('' if cond else f'   {detail}'))
+    if not cond: FAILS.append(name)
+
+def section(title, fn, *a):
+    print(f'\n== {title}')
+    try:
+        fn(*a)
+    except Exception:
+        traceback.print_exc()
+        print(f'FAIL  {title}: crashed')
+        FAILS.append(title + ' (crashed)')
+
+# ---------- build and serve ----------
+def free(port):
+    with socket.socket() as s:
+        return s.connect_ex(('127.0.0.1', port)) != 0
+
+def start_server():
+    npx = shutil.which('npx')
+    if not npx: sys.exit('npx not found: install Node.js')
+    if not free(PORT): sys.exit(f'Port {PORT} is busy. Pass --port N.')
+    # the server never needs the test passwords
+    env = {k: v for k, v in os.environ.items() if k not in ('TEAM_PW', 'ADMIN_PW')}
+    if BUILD:
+        print('next build ...', flush=True)
+        r = subprocess.run([npx, 'next', 'build'], cwd=D, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        open(OUT + '/build.log', 'w').write(r.stdout)
+        if r.returncode:
+            print(r.stdout[-3000:]); sys.exit('next build failed')
+        print('build ok', flush=True)
+    log = open(OUT + '/server.log', 'w')
+    proc = subprocess.Popen([npx, 'next', 'start', '-p', str(PORT)], cwd=D, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    for _ in range(120):
+        try:
+            if urllib.request.urlopen(URL + '/', timeout=2).status == 200: return proc
+        except Exception:
+            time.sleep(0.5)
+    os.killpg(proc.pid, signal.SIGTERM)
+    sys.exit('next start did not come up; see shots/server.log')
+
+# ---------- helpers ----------
 errs = []
+
+net401 = []   # the browser logs every 401 as a console error; the wrong-password try is meant to produce one
+
+def watch(p, tag=''):
+    p.on('pageerror', lambda e: errs.append(tag + str(e)))
+    def on_console(m):
+        if m.type != 'error': return
+        (net401 if 'status of 401' in m.text else errs).append(tag + m.text)
+    p.on('console', on_console)
+
 def shot(p, name):
     p.wait_for_timeout(250)
     p.screenshot(path=f'{OUT}/{name}.png')
 
-with sync_playwright() as pw:
-    b = pw.chromium.launch()
-    ctx = b.new_context(viewport={'width': 1440, 'height': 900}, accept_downloads=True)
-    ctx.grant_permissions(['clipboard-read', 'clipboard-write'])
-    p = ctx.new_page()
-    p.on('pageerror', lambda e: errs.append(str(e)))
-    p.on('console', lambda m: m.type == 'error' and errs.append(m.text))
+def login(p, pw):
+    t0 = time.time()
+    p.fill('#pw', pw); p.click('#unlock'); p.wait_for_function('!!window.__pickerReady', timeout=30000)
+    return round(time.time() - t0, 2)
+
+def session_cookie(ctx):
+    return next((c for c in ctx.cookies() if c['name'] == SESSION_COOKIE), None)
+
+def found(p):
+    """(count, first five names, the line) for the current search, whatever the screen shows."""
+    if p.locator('#empty').is_visible():
+        return 0, [], p.inner_text('#empty').replace('\n', ' | ')
+    line = p.inner_text('#line')
+    m = re.match(r'([\d,]+) icon', line)
+    n = int(m.group(1).replace(',', '')) if m else -1
+    first = [p.locator('.tile .lb').nth(i).inner_text() for i in range(min(5, p.locator('.tile').count()))]
+    return n, first, line.replace('\n', ' | ')
+
+# ---------- 1. the server: nothing without a login ----------
+DATA_ROUTES = ['/api/session', '/api/index', '/api/cats', '/api/p/0', f'/api/p/{CHUNKS - 1}', '/api/fluid']
+
+def security(pw, b):
+    api = pw.request.new_context(base_url=URL)
+    for r in DATA_ROUTES:
+        check(f'logged out: GET {r} is 401', api.get(r).status, 401)
+    check('logged out: GET /api/p/abc is 401', api.get('/api/p/abc').status, 401)
+    for r in ['/data/index.json', '/data/cats.json', '/data/p/0.json', '/index.json', '/page/data/index.json', '/myicons/jar/META', '/scripts/fluid_list.json', '/.env.local']:
+        check(f'logged out: GET {r} is 404', api.get(r).status, 404)
+    page_html = api.get('/').text()
+    truth('logged out: the page HTML has no icon data', 'travel-03' not in page_html and 'arrows-diagrams-12' not in page_html and 'baggage' not in page_html)
+    truth('logged out: the page HTML shows the lock', 'Unlock' in page_html and 'Team password' in page_html)
+    for body in ['{"password":"wrongpass"}', '{"password":""}', '{"password":"%s"}' % ('x' * 300), '{"nope":1}']:
+        r = api.post('/api/login', data=body, headers={'content-type': 'application/json'})
+        check(f'POST /api/login {body[:24]}… is 401 and sets no cookie', (r.status, 'set-cookie' in r.headers), (401, False))
+    check('POST /api/login without JSON is 400', api.post('/api/login', data='password=x', headers={'content-type': 'text/plain'}).status, 400)
+    check('GET /api/login is not allowed', api.get('/api/login').status, 405)
+    api.dispose()
+
+    # Playwright's API client won't send a Secure cookie over plain http (browsers do), so these checks
+    # read the token out of Set-Cookie and send it back as a header.
+    def login_api(password):
+        a_ = pw.request.new_context(base_url=URL)
+        r = a_.post('/api/login', data=json.dumps({'password': password}), headers={'content-type': 'application/json'})
+        sc = r.headers.get('set-cookie', '')
+        m = re.match(SESSION_COOKIE + r'=([^;]+)', sc)
+        out = (r.status, r.json().get('role'), sc, m.group(1) if m else None)
+        a_.dispose()
+        return out
+
+    def with_token(token):
+        return pw.request.new_context(base_url=URL, extra_http_headers={'Cookie': f'{SESSION_COOKIE}={token}'})
+
+    # a forged or garbage cookie is the same as no cookie
+    for label, value in [('garbage', 'garbage'), ('empty signature', 'admin.9999999999.abc.')]:
+        c = with_token(value)
+        check(f'{label} cookie: /api/index is 401', c.get('/api/index').status, 401)
+        check(f'{label} cookie: /api/fluid is 401', c.get('/api/fluid').status, 401)
+        c.dispose()
+
+    # team
+    status, role, sc, token = login_api(TEAM)
+    check('team password: POST /api/login is 200 as team', (status, role), (200, 'team'))
+    truth('team login sets the session cookie', token is not None)
+    low = sc.lower()
+    check('cookie is httpOnly', 'httponly' in low, True)
+    check('cookie is secure', '; secure' in low, True)
+    check('cookie is SameSite=Lax', 'samesite=lax' in low, True)
+    check('cookie lasts a year (Max-Age)', 'max-age=31536000' in low, True)
+    # the role in the cookie is signed: changing it to admin breaks the signature
+    forged = with_token('.'.join(['admin'] + (token or 'x.x.x.x').split('.')[1:]))
+    check('team cookie edited to say admin: /api/fluid is 401', forged.get('/api/fluid').status, 401)
+    check('team cookie edited to say admin: /api/index is 401', forged.get('/api/index').status, 401)
+    forged.dispose()
+    t = with_token(token)
+    r = t.get('/api/session'); check('team: /api/session says team', (r.status, r.json().get('role')), (200, 'team'))
+    r = t.get('/api/index'); check('team: /api/index returns every icon', (r.status, len(r.json())), (200, ICONS))
+    r = t.get('/api/cats'); check('team: /api/cats returns every category', (r.status, len(r.json())), (200, CATS))
+    check('team: /api/p/0 is 200', t.get('/api/p/0').status, 200)
+    check(f'team: /api/p/{CHUNKS - 1} (last chunk) is 200', t.get(f'/api/p/{CHUNKS - 1}').status, 200)
+    check(f'team: /api/p/{CHUNKS} is 404', t.get(f'/api/p/{CHUNKS}').status, 404)
+    check('team: a path in /api/p/ is not served', t.get('/api/p/..%2F..%2F.env.local').status, 404)
+    check('team: /api/fluid is 401', t.get('/api/fluid').status, 401)
+    # logout tells the browser to drop the cookie
+    r = t.post('/api/logout'); sc = r.headers.get('set-cookie', '').lower()
+    check('POST /api/logout is 200', r.status, 200)
+    check('logout expires the session cookie', (sc.startswith(SESSION_COOKIE + '=;'), 'max-age=0' in sc), (True, True))
+    t.dispose()
+
+    # admin
+    status, role, sc, token = login_api(ADMIN)
+    check('admin password: POST /api/login is 200 as admin', (status, role), (200, 'admin'))
+    a_ = with_token(token)
+    r = a_.get('/api/fluid')
+    check('admin: /api/fluid returns the Fluid list', (r.status, len(r.json())), (200, FLUID_LIST))
+    r = a_.get('/api/index'); check('admin: /api/index is 200', r.status, 200)
+    etag = r.headers.get('etag')
+    truth('data is private, never shared-cached', 'private' in r.headers.get('cache-control', '') and 'public' not in r.headers.get('cache-control', ''), r.headers.get('cache-control'))
+    truth('data has an ETag', bool(etag))
+    check('a repeat request with the ETag is 304', a_.get('/api/index', headers={'if-none-match': etag or ''}).status, 304)
+    a_.dispose()
+
+# ---------- 2. nothing from Myicons in public/ or the client bundle ----------
+def leaks():
+    pub = D + '/public'
+    check('public/ holds no files', sorted(os.listdir(pub)) if os.path.isdir(pub) else [], [])
+    static = D + '/.next/static'
+    hits = []
+    for root, _, files in os.walk(static):
+        for f in files:
+            if f.endswith(('.js', '.css', '.json', '.html')):
+                s = open(os.path.join(root, f), errors='ignore').read()
+                if 'arrows-diagrams-12' in s or 'baggage-add-plus' in s or 'M0,0H24V24' in s: hits.append(f)
+    check('the client bundle has no icon data', hits, [])
+    tracked = subprocess.run(['git', 'ls-files', 'myicons', 'page/data'], cwd=D, capture_output=True, text=True).stdout.split()
+    check('git tracks nothing from myicons/ or page/data/', tracked, [])
+
+# ---------- 3. the app on a desktop ----------
+def desktop(pw, b):
+    ctx = b.new_context(base_url=URL, viewport={'width': 1440, 'height': 900}, accept_downloads=True)
+    ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=URL)
+    p = ctx.new_page(); watch(p)
     p.goto(URL); p.wait_for_selector('#pw')
     shot(p, '01-lock')
+    check('lock screen subtitle', p.inner_text('.lock .sub'), 'For the PYT design team.')
+    check('lock screen hint', p.inner_text('#pwHint'), 'You’ll only need it once on this computer.')
+    check('lock screen focuses the password box', p.evaluate('document.activeElement.id'), 'pw')
+    p.click('#eye'); check('eye button shows the password', p.get_attribute('#pw', 'type'), 'text')
+    p.click('#eye'); check('eye button hides it again', p.get_attribute('#pw', 'type'), 'password')
+
     p.fill('#pw', 'wrongpass'); p.click('#unlock'); p.wait_for_function("document.getElementById('unlock').textContent==='Unlock'")
     print('wrong:', p.inner_text('#pwHint'))
     shot(p, '02-wrong')
+    check('wrong password shows the error', p.inner_text('#pwHint'), WRONG_HINT)
+    truth('wrong password turns the box red', p.evaluate("document.getElementById('pwBox').classList.contains('bad')"))
+    check('wrong password sets no cookie', session_cookie(ctx), None)
+    check('wrong password stays on the lock screen', p.locator('#pw').count(), 1)
+
     # team
-    t0 = time.time()
-    p.fill('#pw', TEAM); p.click('#unlock'); p.wait_for_function('!!window.__pickerReady', timeout=30000)
-    print('team unlock+ready s', round(time.time() - t0, 2), 'role', p.inner_text('#roleBtn'))
+    t = login(p, TEAM)
+    print('team unlock+ready s', t, 'role', p.inner_text('#roleBtn'))
+    truth('team unlock is quick (under 15 s)', t < 15, f'{t}s')
+    check('team badge', p.inner_text('#roleBtn'), 'Team')
     p.wait_for_timeout(600)
-    print('dots on team view:', p.locator('.tile .fd').count())
-    # pick suitcase via search
+    check('header count line', p.inner_text('#countLine'), COUNT_LINE)
+    check('All icons count', p.inner_text('#allCount'), f'{ICONS:,}')
+    check('category heading', p.text_content('#catCaps'), f'Categories · {CATS}')
+    check('category buttons', p.locator('#navList .cat').count(), CATS)
+    dots = p.locator('.tile .fd').count()
+    print('dots on team view:', dots)
+    check('team view shows no Fluid dots', dots, 0)
+    check('team view shows no Fluid legend', p.locator('.legend').count(), 0)
+    ck = session_cookie(ctx)
+    truth('the login cookie is httpOnly and not readable by the page', ck and ck['httpOnly'] and SESSION_COOKIE not in p.evaluate('document.cookie'))
+    check('the login cookie in the browser: secure, SameSite=Lax', (ck['secure'], ck['sameSite']), (True, 'Lax'))
+    days = (ck['expires'] - time.time()) / 86400
+    truth('the login cookie lasts a year', 364 <= days <= 366, f'{days:.1f} days')
     p.fill('#q', 'suitcase work job'); p.wait_for_timeout(300)
+    n, first, line = found(p)
+    check('team: "suitcase work job" finds', n, SEARCH['suitcase work job'][0])
+    check('team: "suitcase work job" first tiles', first[:2], TEAM_FIRST['suitcase work job'])
     p.keyboard.press('Enter'); p.wait_for_timeout(400)
     shot(p, '03-team-picked')
-    print('team note:', p.locator('aside .hint').first.inner_text())
-    # reload keeps team
+    note = p.locator('aside .hint').first.inner_text()
+    print('team note:', note)
+    check('team note', note, '24, 20 and 16 are Fluid’s sizes. 32 and 12 are extra.')
+    check('team: Enter picks the first result', p.inner_text('aside .fid').split(' · ')[0], TEAM_PICK)
+    truth('team does not see Fluid Icons tags', 'Fluid Icons' not in p.inner_text('aside'))
+    # reload keeps the login (the cookie, not the browser's storage)
     p.reload(); p.wait_for_function('!!window.__pickerReady', timeout=30000)
     print('after reload role:', p.inner_text('#roleBtn'))
-    # lock again and log in as admin
+    check('reload keeps the team login', p.inner_text('#roleBtn'), 'Team')
+    # lock again: the badge logs out on the server
     p.click('#roleBtn'); p.wait_for_selector('#pw')
-    t0 = time.time()
-    p.fill('#pw', ADMIN); p.click('#unlock'); p.wait_for_function('!!window.__pickerReady', timeout=30000)
-    print('admin unlock+ready s', round(time.time() - t0, 2), 'role', p.inner_text('#roleBtn'))
+    check('badge locks the page again', p.locator('#pw').count(), 1)
+    check('logout clears the session cookie', session_cookie(ctx), None)
+    check('after logout the API says 401', ctx.request.get('/api/index').status, 401)
+    p.reload(); p.wait_for_selector('#pw')
+    check('after logout a reload still shows the lock', p.locator('#pw').count(), 1)
+
+    # admin
+    t = login(p, ADMIN)
+    print('admin unlock+ready s', t, 'role', p.inner_text('#roleBtn'))
+    check('admin badge', p.inner_text('#roleBtn'), 'Admin')
     p.wait_for_timeout(800)
     shot(p, '04-admin-browse')
-    # category with fluid icons
+    check('admin sees the Fluid legend', p.inner_text('.legend'), 'In Fluid Icons')
     p.click('.cat:has-text("Arrows, Diagrams")'); p.wait_for_timeout(600)
-    print('admin dots in Arrows:', p.locator('.tile .fd').count())
+    dots = p.locator('.tile .fd').count()
+    print('admin dots in Arrows:', dots)
+    check('admin dots in Arrows, Diagrams', dots, FLUID_IN_ARROWS)
     shot(p, '05-admin-arrows')
     p.click('#allCat')
     # searches
-    for q in ['luggage', 'lock', 'lugage', 'flight seat', 'zeppelin', 'refund', 'cab']:
-        t0 = time.time()
-        p.fill('#q', q); p.wait_for_timeout(250)
-        line = p.inner_text('#line') if p.locator('#line').inner_text() else p.inner_text('#empty')
-        first = [p.locator('.tile .lb').nth(i).inner_text() for i in range(min(5, p.locator('.tile').count()))]
-        print(f'search {q!r}:', line.replace('\n', ' | ')[:160], '| first:', first)
+    for q, (want_n, want_first, want_used) in SEARCH.items():
+        if q in ('suitcase work job', 'bag', 'plane', 'hotel', 'user', 'money back', 'medal'): continue
+        p.fill('#q', q); p.wait_for_timeout(300)
+        n, first, line = found(p)
+        print(f'search {q!r}:', line[:160], '| first:', first)
+        check(f'search {q!r} finds', n, want_n)
+        check(f'search {q!r} first five', first, want_first)
+        if want_n:
+            truth(f'search {q!r} names the words it also matched', all(u in line for u in want_used) and (bool(want_used) == ('also matching' in line)), line)
+        else:
+            truth(f'search {q!r} shows the empty state', f'No icons match “{q}”' in line, line)
         if q == 'luggage': shot(p, '06-search-luggage')
         if q == 'zeppelin': shot(p, '07-empty')
     # timing of search alone
     ms = p.evaluate("""() => { const out={}; for (const w of ['bag','plane','hotel','lugage','user','money back']) { const t=performance.now(); const n=window.__pickerSearch(w); out[w]=[n, Math.round((performance.now()-t)*10)/10]; } return out; }""")
+    print('page JS search timing ms:', ms)
+    for w, (n, took) in ms.items():
+        check(f'in-page search {w!r} finds', n, SEARCH[w][0])
+        truth(f'in-page search {w!r} is fast (under 500 ms)', took < 500, f'{took} ms')
+    # keyboard: arrow down, arrow right, Enter
     p.fill('#q', 'luggage'); p.wait_for_timeout(300)
-    # keyboard: arrow right twice then Enter
     p.locator('#q').press('ArrowDown'); p.keyboard.press('ArrowRight'); p.keyboard.press('Enter'); p.wait_for_timeout(400)
+    fid = p.inner_text('aside .fid').split(' · ')[0]
     print('picked via keys:', p.locator('aside .head .t').inner_text(), '| tags:', p.locator('aside .tags').inner_text().replace('\n', ' / '))
+    check('keys: ArrowDown, ArrowRight, Enter pick the ninth result', fid, KEY_PICK)
+    truth('admin sees the Fluid Icons tag', re.search(r'In Fluid Icons as|Not in Fluid Icons yet', p.inner_text('aside .tags')) is not None)
+    check('admin note', p.locator('aside .hint').first.inner_text(), 'Fluid Icons in Figma has 24, 20 and 16. 32 and 12 are for downloads.')
     shot(p, '08-admin-picked')
     p.keyboard.press('c'); p.wait_for_timeout(300)
-    print('toast:', p.inner_text('#toast'), '| clipboard:', p.evaluate('navigator.clipboard.readText()'))
+    clip = p.evaluate('navigator.clipboard.readText()')
+    print('toast:', p.inner_text('#toast'), '| clipboard:', clip)
+    check('C copies category/file-name', clip, KEY_PICK)
+    check('C shows the toast', p.inner_text('#toast'), f'Copied “{KEY_PICK}”')
+    check('the Copy button says Copied', p.locator('[data-act="copy"]').inner_text(), 'Copied')
     shot(p, '09-copied')
     # downloads
     p.click('[data-act="menu"]'); p.wait_for_timeout(200)
     shot(p, '10-download-menu')
+    check('the download menu lists 5 SVG and 5 PNG sizes plus the zip', p.locator('.menu .mi').count(), 11)
+    stem = KEY_PICK.split('/')[1]
     with p.expect_download() as dl: p.click('.mi[data-dl="svg"][data-s="20"]')
-    d = dl.value; path = OUT + '/' + d.suggested_filename; d.save_as(path)
-    print('svg file:', d.suggested_filename, open(path).read()[:200])
+    d = dl.value; path = OUT + '/' + d.suggested_filename; d.save_as(path); svg = open(path).read()
+    print('svg file:', d.suggested_filename, svg[:200])
+    check('svg file name', d.suggested_filename, f'{stem}-20.svg')
+    truth('svg is 20 px on a 24 box, stroke 1.3 scaled to 1.56, in currentColor',
+          svg.startswith('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none">') and 'stroke-width="1.56"' in svg and 'stroke="currentColor"' in svg and '#322F50' not in svg, svg[:160])
     p.click('[data-act="menu"]'); p.wait_for_timeout(150)
     with p.expect_download() as dl: p.click('.mi[data-dl="png"][data-s="24"]')
     d = dl.value; path = OUT + '/' + d.suggested_filename; d.save_as(path)
     from PIL import Image
-    im = Image.open(path); print('png file:', d.suggested_filename, im.size, im.mode, im.getpixel((24, 24)), 'opaque px', sum(1 for px in im.getdata() if px[3] > 0))
+    im = Image.open(path); solid = [px for px in im.getdata() if px[3] > 200]
+    print('png file:', d.suggested_filename, im.size, im.mode, im.getpixel((24, 24)), 'opaque px', sum(1 for px in im.getdata() if px[3] > 0))
+    check('png file name', d.suggested_filename, f'{stem}-24@2x.png')
+    check('png is 2x (48 x 48) with transparency', (im.size, im.mode), ((48, 48), 'RGBA'))
+    check('png is drawn in neutral950 #322F50', collections.Counter(px[:3] for px in solid).most_common(1)[0][0] if solid else None, (0x32, 0x2F, 0x50))
     p.click('[data-act="menu"]'); p.wait_for_timeout(150)
     with p.expect_download() as dl: p.click('.mi[data-dl="zip"]')
     d = dl.value; path = OUT + '/' + d.suggested_filename; d.save_as(path)
-    z = zipfile.ZipFile(path); print('zip:', d.suggested_filename, len(z.namelist()), z.namelist()[:4], 'testzip', z.testzip())
-    # filled parts + on white: find an icon with x=1
+    z = zipfile.ZipFile(path); names = sorted(z.namelist())
+    print('zip:', d.suggested_filename, len(names), names[:4], 'testzip', z.testzip())
+    check('single-icon zip name', d.suggested_filename, f'{stem}.zip')
+    want = sorted([f'svg/{stem}-{s}.svg' for s in ALL_SIZES] + [f'png/{stem}-{s}@2x.png' for s in ALL_SIZES])
+    check('single-icon zip holds 10 files', names, want)
+    check('single-icon zip is not corrupt', z.testzip(), None)
+    p.keyboard.press('Escape')
+    # filled parts + on white
     p.fill('#q', 'medal'); p.wait_for_timeout(300)
-    stem = p.evaluate("() => { const r = window.__rows; return null }")
-    n = p.locator('.tile').count()
-    for i in range(n):
+    has_filled = False
+    for i in range(p.locator('.tile').count()):
         p.locator('.tile').nth(i).click(); p.wait_for_timeout(120)
-        if 'Has filled parts' in p.locator('aside').inner_text(): break
+        if 'Has filled parts' in p.locator('aside').inner_text(): has_filled = True; break
+    truth('"medal" has an icon with filled parts', has_filled)
+    check('that icon is the medal', (p.inner_text('aside .fid').split(' · ')[0], p.inner_text('aside .head .t')), FILLED)
+    check('its footer says it has filled parts', 'has filled parts' in p.inner_text('aside .fid'), True)
     p.click('[data-act="white"]'); p.wait_for_timeout(200)
     shot(p, '11-filled-white')
+    check('On white switch is on', p.get_attribute('[data-act="white"]', 'aria-checked'), 'true')
+    check('On white cells are #FFFFFF', p.evaluate("getComputedStyle(document.querySelector('.white .cell')).backgroundColor"), 'rgb(255, 255, 255)')
+    check('On white note', p.locator('aside .hint').first.inner_text(), 'On white in neutral950, as Figma gets them. Solid parts stay filled.')
     p.click('[data-act="white"]')
+    check('On white switch turns off', p.get_attribute('[data-act="white"]', 'aria-checked'), 'false')
     # tray
     p.fill('#q', 'plane'); p.wait_for_timeout(300)
     for i in range(4):
         p.locator('.tile').nth(i).click(); p.wait_for_timeout(100)
         p.click('[data-act="traytoggle"]'); p.wait_for_timeout(100)
+    check('tray badge counts 4', p.inner_text('#trayBtn .count'), '4')
+    check('four tiles carry the tick', p.locator('.tile .tk').count(), 4)
+    p.reload(); p.wait_for_function('!!window.__pickerReady', timeout=30000)
+    check('the tray survives a reload', p.inner_text('#trayBtn .count'), '4')
     p.click('#trayBtn'); p.wait_for_timeout(300)
     print('tray:', p.locator('aside').inner_text().replace('\n', ' / ')[:300])
     shot(p, '12-tray')
+    check('tray title', p.inner_text('aside .head .t'), 'Tray · 4 icons')
+    check('tray rows, in the order they were added', [p.locator('.trow .a').nth(i).inner_text() for i in range(p.locator('.trow').count())], PLANE_FIRST4)
+    check('tray summary', p.locator('aside .hint').inner_text(), 'One zip with 24 files: 4 icons, SVG and PNG, at 24, 20 and 16.')
     t0 = time.time()
     with p.expect_download(timeout=60000) as dl: p.click('[data-act="zipall"]')
     d = dl.value; path = OUT + '/' + d.suggested_filename; d.save_as(path)
-    z = zipfile.ZipFile(path); print('tray zip:', d.suggested_filename, len(z.namelist()), z.namelist()[:3], 'testzip', z.testzip(), 's', round(time.time() - t0, 2))
+    z = zipfile.ZipFile(path); names = sorted(z.namelist())
+    print('tray zip:', d.suggested_filename, len(names), names[:3], 'testzip', z.testzip(), 's', round(time.time() - t0, 2))
+    check('tray zip name', d.suggested_filename, 'fluid-icons-4.zip')
+    check('tray zip has 24 files', len(names), 24)
+    want = sorted([f'svg/{s}/{f}-{s}.svg' for f in PLANE_FIRST4 for s in (24, 20, 16)] + [f'png/{s}/{f}-{s}@2x.png' for f in PLANE_FIRST4 for s in (24, 20, 16)])
+    check('tray zip file names', names, want)
+    check('tray zip is not corrupt', z.testzip(), None)
     # no format picked
     p.click('.pill[data-fmt="svg"]'); p.click('.pill[data-fmt="png"]'); p.wait_for_timeout(150)
-    print('no format:', p.locator('aside .hint').inner_text(), '| disabled:', p.locator('[data-act="zipall"]').is_disabled())
+    hint, off = p.locator('aside .hint').inner_text(), p.locator('[data-act="zipall"]').is_disabled()
+    print('no format:', hint, '| disabled:', off)
+    check('no format: hint', hint, 'Pick at least one format and size.')
+    check('no format: Download all is off', off, True)
     p.click('.pill[data-fmt="svg"]'); p.click('.pill[data-fmt="png"]')
+    check('formats back on: Download all works again', p.locator('[data-act="zipall"]').is_disabled(), False)
     p.click('[data-act="cleartray"]'); p.wait_for_timeout(200)
-    print('empty tray:', p.locator('aside').inner_text().replace('\n', ' / ')[:200], '| disabled:', p.locator('[data-act="zipall"]').is_disabled())
+    txt = p.locator('aside').inner_text().replace('\n', ' / ')[:200]
+    off = p.locator('[data-act="zipall"]').is_disabled()
+    print('empty tray:', txt, '| disabled:', off)
+    truth('empty tray says so', 'Your tray is empty. Add icons with + Add to tray.' in txt, txt)
+    check('empty tray: hint', p.locator('aside .hint').inner_text(), 'Download all is off until the tray has icons.')
+    check('empty tray: Download all is off', off, True)
+    check('empty tray: no count on the Tray button', p.locator('#trayBtn .count').count(), 0)
     shot(p, '13-tray-empty')
     # search inside a category with no match
     p.click('[data-act="closetray"]')
     p.click('.cat:has-text("Astrology")'); p.fill('#q', 'plane'); p.wait_for_timeout(300)
-    print('in-cat empty:', p.inner_text('#empty').replace('\n', ' | '))
+    txt = p.inner_text('#empty').replace('\n', ' | ')
+    print('in-cat empty:', txt)
+    truth('searching inside a category: empty state names the category', 'No icons match “plane” in Astrology' in txt, txt)
     p.click('[data-act="searchall"]'); p.wait_for_timeout(300)
-    print('after search all:', p.inner_text('#line').replace('\n', ' | ')[:120])
+    line = p.inner_text('#line').replace('\n', ' | ')
+    print('after search all:', line[:120])
+    truth('"Search all icons" searches everything', line.startswith(f'{SEARCH["plane"][0]} icons for “plane”'), line)
+    # clearing the search
+    p.click('#clearQ'); p.wait_for_timeout(300)
+    check('the x in the search box clears it', (p.input_value('#q'), p.inner_text('#line').split(' · ')[0]), ('', 'All icons'))
     # scroll the full grid fast
-    p.fill('#q', ''); p.wait_for_timeout(300)
     t0 = time.time()
     for y in range(0, 200000, 20000):
         p.evaluate(f"document.getElementById('gw').scrollTop={y}"); p.wait_for_timeout(60)
-    print('scroll ok, tiles in DOM:', p.locator('.tile').count(), 's', round(time.time() - t0, 2))
+    tiles = p.locator('.tile').count()
+    print('scroll ok, tiles in DOM:', tiles, 's', round(time.time() - t0, 2))
+    truth('the grid is virtual: only a screenful of tiles in the page', 20 < tiles < 300, f'{tiles} tiles')
     p.wait_for_timeout(800); shot(p, '14-scrolled')
-    # phone
+    truth('scrolled tiles have drawn icons', p.locator('.tile svg path').count() > 0)
+    ctx.close()
+
+# ---------- 4. the app on a phone ----------
+def phone(pw, b):
     m = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
-    mp = m.new_page(); mp.on('pageerror', lambda e: errs.append('m:' + str(e)))
+    mp = m.new_page(); watch(mp, 'phone: ')
     mp.goto(URL); mp.wait_for_selector('#pw'); shot(mp, '15-phone-lock')
-    mp.fill('#pw', TEAM); mp.click('#unlock'); mp.wait_for_function('!!window.__pickerReady', timeout=30000)
+    login(mp, TEAM)
     mp.wait_for_timeout(700); shot(mp, '16-phone-browse')
-    print('phone overflow x:', mp.evaluate('document.documentElement.scrollWidth - innerWidth'))
+    over = mp.evaluate('document.documentElement.scrollWidth - innerWidth')
+    print('phone overflow x:', over)
+    check('phone: no sideways scroll', over, 0)
+    check('phone: categories become a dropdown', (mp.locator('#catSel').is_visible(), mp.locator('nav').is_visible()), (True, False))
     mp.locator('.tile').nth(2).click(); mp.wait_for_timeout(400); shot(mp, '17-phone-picked')
-    print('page JS search timing ms (5 searches):', ms)
-    print('errors:', errs)
-    b.close()
-srv.shutdown()
+    box = mp.locator('aside').bounding_box()
+    check('phone: the picked card is a bottom sheet', (round(box['y'] + box['height']), box['width']), (844, 390))
+    check('phone: the scrim is up behind the sheet', mp.locator('.scrim').is_visible(), True)
+    mp.click('.scrim', position={'x': 10, 'y': 10}); mp.wait_for_timeout(300)
+    check('phone: tapping the scrim closes the sheet', mp.locator('.scrim').is_visible(), False)
+    mp.click('#trayBtn'); mp.wait_for_timeout(300)
+    check('phone: the tray is a bottom sheet too', round(mp.locator('aside').bounding_box()['y'] + mp.locator('aside').bounding_box()['height']), 844)
+    m.close()
+
+# ---------- run ----------
+server = start_server()
+try:
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        section('server: every data route needs the login', security, pw, b)
+        section('nothing from Myicons in public/ or the client bundle, or in git', leaks)
+        section('desktop', desktop, pw, b)
+        section('phone', phone, pw, b)
+        print('\n== console and page errors')
+        print('errors:', errs)
+        check('no console or page errors', errs, [])
+        check('the only 401s the browser logged are the one wrong password', net401, ['Failed to load resource: the server responded with a status of 401 (Unauthorized)'])
+        b.close()
+finally:
+    try: os.killpg(server.pid, signal.SIGTERM)
+    except Exception: pass
+
+print(f'\n{PASSES} passed, {len(FAILS)} failed')
+if FAILS:
+    print('FAILED:'); [print('  -', f) for f in FAILS]
+    sys.exit(1)

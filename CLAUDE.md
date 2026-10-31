@@ -1,25 +1,31 @@
 # Fluid icon picker
 
-Private team tool: a static page (page/index.html) plus icon data built from the Myicons IconJar in myicons/jar. See README.md for the scripts and docs/design/README.md for the design.
+Private team tool: a Next.js app (App Router, TypeScript) for Vercel. The password check and all icon data are on the server. Icon data is built from the Myicons IconJar in myicons/jar. See README.md for the layout and docs/design/README.md for the design.
+
+`page/` is the old static page (data in the browser, checked by encryption). It stays untouched as the visual and behavioural reference until the Vercel deploy works. Don't build on it.
 
 ## Design
 - docs/design is the design reference: the boards' images (boards/*.png) and source files (boards/*.dc.html) plus the values in its README. Any visual change must match it.
 - If a change isn't in the design, ask before building it.
 - The design source of truth is the canvas linked in docs/design/README.md. Design changes happen there first, not in code.
 
-## Passwords
-- Never write the passwords to any file (code, config, .env, docs, commits, logs).
-- They come only from the TEAM_PW and ADMIN_PW environment variables, typed by Nino in the terminal.
+## Passwords and secrets
+- Never write the team or admin password to any file (code, config, .env*, docs, tests, commits, logs).
+- The passwords come only from the TEAM_PW and ADMIN_PW environment variables, typed by Nino in the terminal. The tests need them; the server never does.
+- The server checks them against salted PBKDF2 hashes from environment variables: TEAM_SALT, TEAM_HASH, ADMIN_SALT, ADMIN_HASH, plus SESSION_SECRET (random, signs the login cookie). Real values live in `.env.local` (gitignored) and in Vercel's settings. `.env.example` lists the names only.
+- Never commit `.env.local` or any file with real values. Changing a hash or SESSION_SECRET logs people out; that's expected.
+- `page/data/lock.json` belongs to the old reference page. Don't regenerate it and don't commit it.
 
-## Git
-- Never commit myicons/ (paid content) or page/data/ (generated from it).
+## Data and git
+- `data/` (index.json, cats.json, p/*.json) is built from myicons/ and IS committed. It lives outside `public/` on purpose.
+- Never commit `myicons/` (the paid IconJar) or `page/data/`.
+- Nothing from Myicons may be in `public/` or reachable without a login. Icon data is served only by the API routes under `app/api/`, each of which checks the signed cookie and returns 401 without it. The Fluid list (`scripts/fluid_list.json`) goes to the admin cookie only; a team cookie gets 401.
+- A new API route that returns icon data must call `deny()` from `lib/auth.ts` first, and needs a logged-out 401 check in `scripts/test_picker.py`.
 
 ## Commands
 Run from the repo root.
-- Rebuild the icon data into page/data (expect 15,542 icons in 85 categories):
-  `python3 scripts/build_data.py .`
-- Rebuild page/data/lock.json. Always pass the published lock.json, so saved logins keep working:
-  `python3 scripts/make_lock.py . <published lock.json>`
-- Test the page (needs TEAM_PW, ADMIN_PW and page/data/lock.json; screenshots go to shots/):
-  `python3 scripts/test_picker.py .`
-- Run the tests after every change to the page.
+- Rebuild the icon data into `data/` (expect 15,542 icons in 85 categories): `python3 scripts/build_data.py .`
+- Develop: `npm run dev`. Type-check: `npm run typecheck`.
+- Test: `python3 scripts/test_picker.py .` builds with `next build`, starts `next start`, and drives it in headless Chromium. Needs TEAM_PW and ADMIN_PW in the environment, plus `.env.local`. Pass `--no-build` to reuse the last build. Screenshots go to `shots/`.
+- **Run the tests after every change to the app** (components, lib, app/, data, config), and report the result. Every check is an assertion with an expected value and any failure makes the run exit 1.
+- If the icon data or the Fluid list changes on purpose, update the expected numbers at the top of `scripts/test_picker.py` (icon and category counts, search results, Fluid counts) in the same commit.

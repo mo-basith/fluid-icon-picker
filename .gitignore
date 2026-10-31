@@ -2,7 +2,12 @@ myicons/
 page/data/
 shots/
 .env
+.env*.local
 __pycache__/
 node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.vercel/
 .DS_Store
 page/page.html

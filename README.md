@@ -1,14 +1,34 @@
 # Fluid icon picker · source (31 Oct 2026)
 
-Private team tool, published as a Claude artifact (https://claude.ai/artifact/7xR8izkBqefyU9heF9oK72).
-Not included: the Myicons IconJar export and the generated icon data, which is paid content. Rebuild the data from the IconJar file.
+Private team tool. A Next.js app (App Router, TypeScript) to deploy on Vercel.
+Not included: the Myicons IconJar export (`myicons/`, paid content, gitignored). The icon data built from it is in `data/`.
 
-- page/index.html: the whole page, plain HTML, CSS and JS with no build step. It reads data/ beside it.
-- scripts/build_data.py <workdir> [out]: cleans the IconJar SVGs (unzipped to <workdir>/myicons/jar) into data/index.json, data/cats.json and data/p/*.json (out defaults to <workdir>/page/data).
-- scripts/make_lock.py <workdir> [old lock.json]: writes data/lock.json from the TEAM_PW and ADMIN_PW environment variables, with hashes only and the Fluid list encrypted. Pass the published lock.json to keep saved logins working.
-- scripts/fluid_list.json: Myicons file → Fluid Icons name (the admin-only list, unencrypted; keep it private).
-- scripts/test_picker.py: headless-browser test (passwords, search, downloads, tray, phone).
-- scripts/fill_icons.py: makes filled versions from line icons.
-- figma/: build Fluid Icons sets from picker SVG downloads (see claude/figma-ds/icon-build/README.md in the Project).
+## Layout
+- `app/`: the page (`page.tsx`, `layout.tsx`, `globals.css`) and the API routes. `/api/login` and `/api/logout` set and clear a signed cookie; `/api/session`, `/api/index`, `/api/cats`, `/api/p/[k]` and `/api/fluid` return data, and answer 401 without the cookie. `/api/fluid` (the Fluid Icons list) is for the admin cookie only.
+- `components/`: the picker, ported from `page/index.html` (lock screen, grid, picked card, tray, download menu).
+- `lib/`: search, files (SVG, PNG, zip), the signed session, and server data access.
+- `data/`: `index.json`, `cats.json` and `p/*.json`. Served only through the API, never from `public/`.
+- `scripts/build_data.py [workdir] [out]`: cleans the IconJar SVGs (unzipped to `<workdir>/myicons/jar`) into `data/` (out defaults to `<workdir>/data`).
+- `scripts/fluid_list.json`: Myicons file → Fluid Icons name (admin only; keep it private).
+- `scripts/test_picker.py`: builds, starts the app and tests it end to end in a headless browser.
+- `scripts/fill_icons.py`, `figma/`: filled versions from line icons; building Fluid Icons sets from picker SVG downloads (see claude/figma-ds/icon-build/README.md in the Project).
+- `docs/design/`: the design reference (boards and values).
+- `page/`: the old static page, kept as the reference until Vercel works. `scripts/make_lock.py` makes its `lock.json`.
 
-Passwords are never stored in these files.
+## Run it
+```
+npm install
+cp .env.example .env.local        # then fill in the values (see below)
+npm run dev                       # or: npm run build && npm start
+```
+
+## Environment variables
+Names only here. Values live in `.env.local` (gitignored) and in Vercel's settings.
+
+| Name | What |
+|---|---|
+| `TEAM_SALT`, `TEAM_HASH` | Team password: base64 salt and PBKDF2-SHA256 hash (210,000 rounds, 32 bytes) |
+| `ADMIN_SALT`, `ADMIN_HASH` | The same for the admin password |
+| `SESSION_SECRET` | Random string (32+ bytes) that signs the login cookie |
+
+Passwords are never stored in files. The tests read them from `TEAM_PW` and `ADMIN_PW`, typed in the terminal.
