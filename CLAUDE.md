@@ -14,13 +14,21 @@ Private team tool: a Next.js app (App Router, TypeScript) for Vercel. The passwo
 - The passwords come only from the TEAM_PW and ADMIN_PW environment variables, typed by Nino in the terminal. The tests need them; the server never does.
 - The server checks them against salted PBKDF2 hashes from environment variables: TEAM_SALT, TEAM_HASH, ADMIN_SALT, ADMIN_HASH, plus SESSION_SECRET (random, signs the login cookie). Real values live in `.env.local` (gitignored) and in Vercel's settings. `.env.example` lists the names only.
 - Never commit `.env.local` or any file with real values. Changing a hash or SESSION_SECRET logs people out; that's expected.
-- `page/data/lock.json` belongs to the old reference page. Don't regenerate it and don't commit it.
+- `page/data/lock.json` belongs to the old reference page. Don't regenerate it and don't commit it. Its admin hash is out of date once the admin password changes; that's fine.
+- Never print, log or save env var values. Don't run `vercel env pull` (it writes secrets to a file). Set Vercel env vars by passing the value on stdin (`vercel env add NAME production --sensitive`), never on the command line.
+- To change the admin password: Nino types `export ADMIN_PW=...` in the terminal, then runs `python3 scripts/set_admin_password.py`. It updates `.env.local` and Vercel Production together and prints no values.
 
 ## Data and git
 - `data/` (index.json, cats.json, p/*.json) is built from myicons/ and IS committed. It lives outside `public/` on purpose.
 - Never commit `myicons/` (the paid IconJar) or `page/data/`.
 - Nothing from Myicons may be in `public/` or reachable without a login. Icon data is served only by the API routes under `app/api/`, each of which checks the signed cookie and returns 401 without it. The Fluid list (`scripts/fluid_list.json`) goes to the admin cookie only; a team cookie gets 401.
 - A new API route that returns icon data must call `deny()` from `lib/auth.ts` first, and needs a logged-out 401 check in `scripts/test_picker.py`.
+
+## Deployment (Vercel)
+- Project `fluid-icon-picker` on the personal scope `ba517hs-projects` (the CLI is logged in as `ba517h`), linked to GitHub `mo-basith/fluid-icon-picker` with Git integration. **A push to `main` deploys to production**, so only push when Nino asks.
+- Production env vars (sensitive): TEAM_SALT, TEAM_HASH, ADMIN_SALT, ADMIN_HASH, SESSION_SECRET. The production SESSION_SECRET differs from the local one. Preview deployments get none and sit behind Vercel's Standard Protection; production uses the app's own login.
+- Rate limit: a Vercel Firewall custom rule, "Rate limit login": `POST /api/login`, 10 requests per 60 s per IP, then denied (429). It lives in the Vercel project, not in the repo.
+- Test the live site: `python3 scripts/test_picker.py . --url https://<production-url>` (same checks, plus the rate limit; it paces its own logins and leaves the test IP blocked for up to a minute).
 
 ## Commands
 Run from the repo root.

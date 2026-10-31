@@ -1,9 +1,12 @@
 """End-to-end test of the picker: builds the Next.js app, starts it, drives it in a headless browser.
 
     TEAM_PW=... ADMIN_PW=... python3 scripts/test_picker.py [workdir] [--no-build] [--port 3100]
+    TEAM_PW=... ADMIN_PW=... python3 scripts/test_picker.py [workdir] --url https://your-app.vercel.app
 
-Needs TEAM_PW and ADMIN_PW in the environment (typed in the terminal, never stored) and the server's own
-settings (TEAM_SALT, TEAM_HASH, ADMIN_SALT, ADMIN_HASH, SESSION_SECRET) in .env.local or the environment.
+Needs TEAM_PW and ADMIN_PW in the environment (typed in the terminal, never stored). Locally it also needs the
+server's own settings (TEAM_SALT, TEAM_HASH, ADMIN_SALT, ADMIN_HASH, SESSION_SECRET) in .env.local or the
+environment. With --url it tests an already deployed app instead: no build, no server, the same checks, plus one
+that the login rate limit kicks in. Logins are paced so the suite stays under that limit itself.
 Every check prints PASS or FAIL with its expected value; any FAIL (or crash) makes the run exit 1.
 Screenshots go to <workdir>/shots/.
 
@@ -12,19 +15,27 @@ data/ and from data/ itself. When the icon data or the Fluid list changes on pur
 import sys, os, re, time, json, socket, shutil, signal, zipfile, subprocess, traceback, urllib.request, collections
 from playwright.sync_api import sync_playwright
 
-args = [a for a in sys.argv[1:] if not a.startswith('--')]
-D = os.path.abspath(args[0]) if args else os.getcwd()
-BUILD = '--no-build' not in sys.argv
-PORT = int(sys.argv[sys.argv.index('--port') + 1]) if '--port' in sys.argv else 3100
+import argparse
+ap = argparse.ArgumentParser()
+ap.add_argument('workdir', nargs='?', default=os.getcwd())
+ap.add_argument('--no-build', action='store_true')
+ap.add_argument('--port', type=int, default=3100)
+ap.add_argument('--url', help='test a deployed app instead of building and starting one')
+ap.add_argument('--check-rate-limit', action='store_true', help='also check that /api/login is rate limited (always on with --url)')
+opts = ap.parse_args()
+D = os.path.abspath(opts.workdir)
+BUILD = not opts.no_build
+PORT = opts.port
+REMOTE = bool(opts.url)
 OUT = D + '/shots'
-URL = f'http://127.0.0.1:{PORT}'
+URL = opts.url.rstrip('/') if REMOTE else f'http://127.0.0.1:{PORT}'
 os.makedirs(OUT, exist_ok=True)
 
 for name in ('TEAM_PW', 'ADMIN_PW'):
     if not os.environ.get(name):
         sys.exit(f'{name} is not set. Type it into the terminal: export {name}=...  (it is never written to a file)')
 TEAM, ADMIN = os.environ['TEAM_PW'], os.environ['ADMIN_PW']
-if not os.path.exists(D + '/.env.local') and not all(os.environ.get(k) for k in ('TEAM_SALT', 'TEAM_HASH', 'ADMIN_SALT', 'ADMIN_HASH', 'SESSION_SECRET')):
+if not REMOTE and not os.path.exists(D + '/.env.local') and not all(os.environ.get(k) for k in ('TEAM_SALT', 'TEAM_HASH', 'ADMIN_SALT', 'ADMIN_HASH', 'SESSION_SECRET')):
     sys.exit('The server settings are missing: create .env.local (see .env.example) or set them in the environment.')
 
 # ---------- expected values ----------
@@ -87,6 +98,7 @@ def free(port):
         return s.connect_ex(('127.0.0.1', port)) != 0
 
 def start_server():
+    if REMOTE: return None
     npx = shutil.which('npx')
     if not npx: sys.exit('npx not found: install Node.js')
     if not free(PORT): sys.exit(f'Port {PORT} is busy. Pass --port N.')
@@ -125,7 +137,16 @@ def shot(p, name):
     p.wait_for_timeout(250)
     p.screenshot(path=f'{OUT}/{name}.png')
 
+LOGINS = []   # when each POST /api/login went out
+
+def pace(limit=8):
+    """Against a deployed app (which rate limits /api/login), wait so no more than `limit` logins go out per minute."""
+    if REMOTE:
+        while len([t for t in LOGINS if time.time() - t < 60]) >= limit: time.sleep(1)
+    LOGINS.append(time.time())
+
 def login(p, pw):
+    pace()
     t0 = time.time()
     p.fill('#pw', pw); p.click('#unlock'); p.wait_for_function('!!window.__pickerReady', timeout=30000)
     return round(time.time() - t0, 2)
@@ -157,8 +178,10 @@ def security(pw, b):
     truth('logged out: the page HTML has no icon data', 'travel-03' not in page_html and 'arrows-diagrams-12' not in page_html and 'baggage' not in page_html)
     truth('logged out: the page HTML shows the lock', 'Unlock' in page_html and 'Team password' in page_html)
     for body in ['{"password":"wrongpass"}', '{"password":""}', '{"password":"%s"}' % ('x' * 300), '{"nope":1}']:
+        pace()
         r = api.post('/api/login', data=body, headers={'content-type': 'application/json'})
         check(f'POST /api/login {body[:24]}… is 401 and sets no cookie', (r.status, 'set-cookie' in r.headers), (401, False))
+    pace()
     check('POST /api/login without JSON is 400', api.post('/api/login', data='password=x', headers={'content-type': 'text/plain'}).status, 400)
     check('GET /api/login is not allowed', api.get('/api/login').status, 405)
     api.dispose()
@@ -166,6 +189,7 @@ def security(pw, b):
     # Playwright's API client won't send a Secure cookie over plain http (browsers do), so these checks
     # read the token out of Set-Cookie and send it back as a header.
     def login_api(password):
+        pace()
         a_ = pw.request.new_context(base_url=URL)
         r = a_.post('/api/login', data=json.dumps({'password': password}), headers={'content-type': 'application/json'})
         sc = r.headers.get('set-cookie', '')
@@ -228,6 +252,11 @@ def security(pw, b):
 
 # ---------- 2. nothing from Myicons in public/ or the client bundle ----------
 def leaks():
+    if not REMOTE: leaks_local()
+    tracked = subprocess.run(['git', 'ls-files', 'myicons', 'page/data'], cwd=D, capture_output=True, text=True).stdout.split()
+    check('git tracks nothing from myicons/ or page/data/', tracked, [])
+
+def leaks_local():
     pub = D + '/public'
     check('public/ holds no files', sorted(os.listdir(pub)) if os.path.isdir(pub) else [], [])
     static = D + '/.next/static'
@@ -238,8 +267,6 @@ def leaks():
                 s = open(os.path.join(root, f), errors='ignore').read()
                 if 'arrows-diagrams-12' in s or 'baggage-add-plus' in s or 'M0,0H24V24' in s: hits.append(f)
     check('the client bundle has no icon data', hits, [])
-    tracked = subprocess.run(['git', 'ls-files', 'myicons', 'page/data'], cwd=D, capture_output=True, text=True).stdout.split()
-    check('git tracks nothing from myicons/ or page/data/', tracked, [])
 
 # ---------- 3. the app on a desktop ----------
 def desktop(pw, b):
@@ -254,6 +281,7 @@ def desktop(pw, b):
     p.click('#eye'); check('eye button shows the password', p.get_attribute('#pw', 'type'), 'text')
     p.click('#eye'); check('eye button hides it again', p.get_attribute('#pw', 'type'), 'password')
 
+    pace()
     p.fill('#pw', 'wrongpass'); p.click('#unlock'); p.wait_for_function("document.getElementById('unlock').textContent==='Unlock'")
     print('wrong:', p.inner_text('#pwHint'))
     shot(p, '02-wrong')
@@ -486,6 +514,22 @@ def phone(pw, b):
     check('phone: the tray is a bottom sheet too', round(mp.locator('aside').bounding_box()['y'] + mp.locator('aside').bounding_box()['height']), 844)
     m.close()
 
+# ---------- 5. the login rate limit ----------
+def rate_limit(pw, b):
+    """About 10 login attempts a minute per IP. Runs last: it leaves this IP blocked for the rest of the minute."""
+    while any(time.time() - t < 61 for t in LOGINS): time.sleep(1)   # let the earlier logins age out of the window
+    api = pw.request.new_context(base_url=URL)
+    statuses = []
+    for _ in range(14):
+        statuses.append(api.post('/api/login', data=json.dumps({'password': 'wrongpass'}), headers={'content-type': 'application/json'}).status)
+        LOGINS.append(time.time())
+    print('login statuses:', statuses)
+    truth('rapid wrong logins start getting 429', 429 in statuses, str(statuses))
+    first = statuses.index(429) if 429 in statuses else -1
+    truth('the first ~10 attempts in a minute are let through (401), the rest are limited', 9 <= first <= 12 and set(statuses[:first]) == {401}, str(statuses))
+    check('while limited, a correct-format request to a data route is still 401, not 429', api.get('/api/index').status, 401)
+    api.dispose()
+
 # ---------- run ----------
 server = start_server()
 try:
@@ -495,14 +539,16 @@ try:
         section('nothing from Myicons in public/ or the client bundle, or in git', leaks)
         section('desktop', desktop, pw, b)
         section('phone', phone, pw, b)
+        if REMOTE or opts.check_rate_limit: section('login rate limit', rate_limit, pw, b)
         print('\n== console and page errors')
         print('errors:', errs)
         check('no console or page errors', errs, [])
         check('the only 401s the browser logged are the one wrong password', net401, ['Failed to load resource: the server responded with a status of 401 (Unauthorized)'])
         b.close()
 finally:
-    try: os.killpg(server.pid, signal.SIGTERM)
-    except Exception: pass
+    if server:
+        try: os.killpg(server.pid, signal.SIGTERM)
+        except Exception: pass
 
 print(f'\n{PASSES} passed, {len(FAILS)} failed')
 if FAILS:

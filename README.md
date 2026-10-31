@@ -10,7 +10,8 @@ Not included: the Myicons IconJar export (`myicons/`, paid content, gitignored).
 - `data/`: `index.json`, `cats.json` and `p/*.json`. Served only through the API, never from `public/`.
 - `scripts/build_data.py [workdir] [out]`: cleans the IconJar SVGs (unzipped to `<workdir>/myicons/jar`) into `data/` (out defaults to `<workdir>/data`).
 - `scripts/fluid_list.json`: Myicons file → Fluid Icons name (admin only; keep it private).
-- `scripts/test_picker.py`: builds, starts the app and tests it end to end in a headless browser.
+- `scripts/test_picker.py`: builds, starts the app and tests it end to end in a headless browser. With `--url` it tests a deployed app.
+- `scripts/set_admin_password.py`: sets a new admin password (from `ADMIN_PW`) in `.env.local` and Vercel, printing nothing secret.
 - `scripts/fill_icons.py`, `figma/`: filled versions from line icons; building Fluid Icons sets from picker SVG downloads (see claude/figma-ds/icon-build/README.md in the Project).
 - `docs/design/`: the design reference (boards and values).
 - `page/`: the old static page, kept as the reference until Vercel works. `scripts/make_lock.py` makes its `lock.json`.
@@ -30,5 +31,8 @@ Names only here. Values live in `.env.local` (gitignored) and in Vercel's settin
 | `TEAM_SALT`, `TEAM_HASH` | Team password: base64 salt and PBKDF2-SHA256 hash (210,000 rounds, 32 bytes) |
 | `ADMIN_SALT`, `ADMIN_HASH` | The same for the admin password |
 | `SESSION_SECRET` | Random string (32+ bytes) that signs the login cookie |
+
+## Deploy
+Vercel, project `fluid-icon-picker`, Git integration on `mo-basith/fluid-icon-picker`: a push to `main` deploys to production. Set the five variables above for Production. Add a Vercel Firewall rate-limit rule on `POST /api/login` (10 per minute per IP).
 
 Passwords are never stored in files. The tests read them from `TEAM_PW` and `ADMIN_PW`, typed in the terminal.
