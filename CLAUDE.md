@@ -37,7 +37,7 @@ Private team tool: a Next.js app (App Router, TypeScript) for Vercel. The passwo
 ## Deployment (Vercel)
 - Project `fluid-icon-picker` on the personal scope `ba517hs-projects` (the CLI is logged in as `ba517h`), linked to GitHub `mo-basith/fluid-icon-picker` with Git integration. **A push to `main` deploys to production**, so only push when Nino asks.
 - Production env vars (sensitive): TEAM_SALT, TEAM_HASH, ADMIN_SALT, ADMIN_HASH, SESSION_SECRET. The production SESSION_SECRET differs from the local one. Preview deployments get none and sit behind Vercel's Standard Protection; production uses the app's own login.
-- Rate limit: a Vercel Firewall custom rule, "Rate limit login": `POST /api/login`, 10 requests per 60 s per IP, then denied (429). It lives in the Vercel project, not in the repo.
+- Rate limit: a Vercel Firewall custom rule, "Rate limit login": `POST /api/login`, 10 requests per 60 s per IP, then denied (Vercel Firewall answers 403, not 429). It lives in the Vercel project, not in the repo.
 - Test the live site: `python3 scripts/test_picker.py . --url https://<production-url>` (same checks, plus the rate limit; it paces its own logins and leaves the test IP blocked for up to a minute).
 
 ## Commands

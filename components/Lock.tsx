@@ -28,6 +28,14 @@ export default function Lock({ onUnlock }: { onUnlock: (role: Role) => void }) {
         body: JSON.stringify({ password: pw }),
       });
       if (res.ok) { onUnlock((await res.json()).role); return; }
+      // the login rate limit answers 429 from the app's host and 403 from Vercel's Firewall
+      if (res.status === 403 || res.status === 429) {
+        setBad(true);
+        setHint('Too many tries. Wait a minute and try again.');
+        input.current?.select();
+        setBusy(false);
+        return;
+      }
       if (res.status !== 401) throw new Error(String(res.status));
       setBad(true);
       setHint('That’s not the team password. Ask Nino for it.');

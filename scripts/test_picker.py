@@ -134,12 +134,14 @@ def start_server():
 errs = []
 
 net401 = []   # the browser logs every 401 as a console error; the wrong-password try is meant to produce one
+netlimit = []   # likewise for 403 and 429: the tests that fake a rate-limit answer produce them on purpose
 
 def watch(p, tag=''):
     p.on('pageerror', lambda e: errs.append(tag + str(e)))
     def on_console(m):
         if m.type != 'error': return
-        (net401 if 'status of 401' in m.text else errs).append(tag + m.text)
+        # matched on "status of NNN" only: live HTTP/2 drops the "(Unauthorized)" that follows it locally
+        (net401 if 'status of 401' in m.text else netlimit if re.search(r'status of (403|429)', m.text) else errs).append(tag + m.text)
     p.on('console', on_console)
 
 def shot(p, name):
@@ -172,6 +174,42 @@ def found(p):
     n = int(m.group(1).replace(',', '')) if m else -1
     first = [p.locator('.tile').nth(i).get_attribute('aria-label') for i in range(min(5, p.locator('.tile').count()))]
     return n, first, line.replace('\n', ' | ')
+
+# ---------- the Figma helpers: names and SVG files must give the same icon data ----------
+def run_py(script, *args, stdin=None):
+    return subprocess.run([sys.executable, D + '/figma/' + script, *args], input=stdin, capture_output=True, text=True)
+
+def figma_icons(path):
+    return json.loads(re.search(r'^const ICONS = (.*);$', open(path).read(), re.M).group(1))
+
+def figma_same(label, ref, svg_path, source):
+    """names-to-figma.py on "ref" and svg-to-figma.py on the downloaded 24 SVG must write the same icon data (and the same script)."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        a, b = td + '/names.js', td + '/svg.js'
+        r1 = run_py('names-to-figma.py', a, 'scratch', stdin=f'luggage = {ref}\n')
+        r2 = run_py('svg-to-figma.py', D + '/figma/build-icons.template.js', b, 'scratch', f'luggage={svg_path}@{source}')
+        check(f'{label}: both helpers ran', (r1.returncode, r2.returncode), (0, 0))
+        if r1.returncode or r2.returncode: print(r1.stderr, r2.stderr); return
+        ia, ib = figma_icons(a), figma_icons(b)
+        print(f'{label}: {len(ia[0]["els"])} paths, source {ia[0]["source"]!r}')
+        check(f'{label}: names-to-figma.py and svg-to-figma.py give the same icon data', ia, ib)
+        check(f'{label}: and the same script', open(a).read() == open(b).read(), True)
+
+def figma_names_errors():
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        out = td + '/run.js'
+        r = run_py('names-to-figma.py', out, 'grid', stdin='travel/travel-03\ntravel/travel-0\nnosuchcat/x\n')
+        check('names-to-figma.py stops on names that do not exist', r.returncode != 0 and not os.path.exists(out), True)
+        truth('names-to-figma.py says which names, and suggests the near one', 'line 2: no icon "travel-0" in travel' in r.stderr and 'line 3: no category "nosuchcat"' in r.stderr and 'line 1' not in r.stderr, r.stderr)
+        r = run_py('names-to-figma.py', out, 'grid', stdin='plain-name\n')
+        truth('names-to-figma.py asks for category/file-name', r.returncode != 0 and 'category/file-name' in r.stderr, r.stderr)
+        r = run_py('names-to-figma.py', out, 'grid', stdin='fluid-a = travel/travel-03\nfluid-a = travel/travel-04\n')
+        truth('names-to-figma.py refuses the same Fluid name twice', r.returncode != 0 and 'used twice' in r.stderr, r.stderr)
+        r = run_py('names-to-figma.py', out, 'grid', stdin='# the tray\nluggage = travel/travel-03\ntravel/travel-04\n\n')
+        ics = figma_icons(out) if r.returncode == 0 else []
+        check('names-to-figma.py: a Fluid name where given, the file name where not', [i['name'] for i in ics], ['luggage', 'travel-04'])
 
 # ---------- Look A: compare a screenshot with the design boards ----------
 BOARDS = D + '/docs/design/boards'
@@ -341,6 +379,18 @@ def desktop(pw, b):
     p.click('#eye'); check('eye button shows the password', p.get_attribute('#pw', 'type'), 'text')
     p.click('#eye'); check('eye button hides it again', p.get_attribute('#pw', 'type'), 'password')
 
+    # blocked by the rate limit: Vercel's Firewall answers 403, the app's own host would say 429
+    for code in (403, 429):
+        p.route('**/api/login', lambda r, _req, code=code: r.fulfill(status=code, content_type='text/plain', body='blocked'))
+        p.fill('#pw', 'wrongpass'); p.click('#unlock'); p.wait_for_function("document.getElementById('unlock').textContent==='Unlock'")
+        check(f'blocked ({code}): the lock screen says to wait', p.inner_text('#pwHint'), 'Too many tries. Wait a minute and try again.')
+        truth(f'blocked ({code}): the message is in the error style', p.evaluate("document.getElementById('pwBox').classList.contains('bad') && document.getElementById('pwHint').classList.contains('bad')"))
+        p.unroute('**/api/login')
+        p.fill('#pw', ''); p.fill('#pw', 'x')
+        check(f'blocked ({code}): typing again clears the message', p.inner_text('#pwHint'), 'You’ll only need it once on this computer.')
+    check('blocked: no cookie was set', session_cookie(ctx), None)
+    shot(p, '01c-blocked')
+    p.fill('#pw', '')
     pace()
     p.fill('#pw', 'wrongpass'); p.click('#unlock'); p.wait_for_function("document.getElementById('unlock').textContent==='Unlock'")
     print('wrong:', p.inner_text('#pwHint'))
@@ -501,6 +551,16 @@ def desktop(pw, b):
     check('single-icon zip holds 10 files', names, want)
     check('single-icon zip is not corrupt', z.testzip(), None)
     p.keyboard.press('Escape')
+    # Figma helpers: the 24 SVG of travel/travel-03 and its name must give the same icon data
+    p.fill('#q', 'travel-03'); p.wait_for_timeout(300)
+    p.locator('.tile[aria-label="travel-03"]').click(); p.wait_for_timeout(300)
+    check('travel-03 is picked', p.inner_text('aside .fid').split(' · ')[0], 'travel/travel-03')
+    p.click('[data-act="menu"]'); p.wait_for_timeout(150)
+    with p.expect_download() as dl: p.click('.mi[data-dl="svg"][data-s="24"]')
+    d = dl.value; path = OUT + '/' + d.suggested_filename; d.save_as(path)
+    figma_same('travel/travel-03', 'travel/travel-03', path, p.inner_text('aside .head .c') + '/' + p.inner_text('aside .head .t'))
+    figma_names_errors()
+    p.keyboard.press('Escape')
     # filled parts + on white
     p.fill('#q', 'medal'); p.wait_for_timeout(300)
     has_filled = False
@@ -510,6 +570,10 @@ def desktop(pw, b):
     truth('"medal" has an icon with filled parts', has_filled)
     check('that icon is the medal', (p.inner_text('aside .fid').split(' · ')[0], p.inner_text('aside .head .t')), FILLED)
     check('its footer says it has filled parts', 'has filled parts' in p.inner_text('aside .fid'), True)
+    p.click('[data-act="menu"]'); p.wait_for_timeout(150)
+    with p.expect_download() as dl: p.click('.mi[data-dl="svg"][data-s="24"]')
+    d = dl.value; path = OUT + '/' + d.suggested_filename; d.save_as(path)
+    figma_same(FILLED[0], FILLED[0], path, p.inner_text('aside .head .c') + '/' + p.inner_text('aside .head .t'))   # filled parts too
     p.click('[data-act="white"]'); p.wait_for_timeout(200)
     shot(p, '11-filled-white')
     check('On white switch is on', p.get_attribute('[data-act="white"]', 'aria-checked'), 'true')
@@ -749,10 +813,12 @@ def rate_limit(pw, b):
         statuses.append(api.post('/api/login', data=json.dumps({'password': 'wrongpass'}), headers={'content-type': 'application/json'}).status)
         LOGINS.append(time.time())
     print('login statuses:', statuses)
-    truth('rapid wrong logins start getting 429', 429 in statuses, str(statuses))
-    first = statuses.index(429) if 429 in statuses else -1
-    truth('the first ~10 attempts in a minute are let through (401), the rest are limited', 9 <= first <= 12 and set(statuses[:first]) == {401}, str(statuses))
-    check('while limited, a correct-format request to a data route is still 401, not 429', api.get('/api/index').status, 401)
+    LIMITED = (403, 429)   # Vercel's Firewall deny answers 403; a 429 would be the same thing
+    limited = [x in LIMITED for x in statuses]
+    truth('rapid wrong logins start getting limited (403 or 429)', any(limited), str(statuses))
+    first = limited.index(True) if any(limited) else -1
+    truth('the first ~10 attempts in a minute are let through (401), the rest are limited', 9 <= first <= 12 and set(statuses[:first]) == {401} and all(limited[first:]), str(statuses))
+    check('while limited, a correct-format request to a data route is still 401, not limited', api.get('/api/index').status, 401)
     api.dispose()
 
 # ---------- run ----------
@@ -769,7 +835,9 @@ try:
         print('\n== console and page errors')
         print('errors:', errs)
         check('no console or page errors', errs, [])
-        if want('desktop'): check('the only 401s the browser logged are the one wrong password', net401, ['Failed to load resource: the server responded with a status of 401 (Unauthorized)'])
+        if want('desktop'):
+            check('the only 401s the browser logged are the one wrong password', (len(net401), all('status of 401' in m for m in net401)), (1, True))
+            check('the only 403/429s the browser logged are the two faked rate-limit answers', len(netlimit), 2)
         b.close()
 finally:
     if server:

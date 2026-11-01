@@ -14,7 +14,7 @@ Not included: the Myicons IconJar export (`myicons/`, paid content, gitignored).
 - `scripts/fluid_list.json`: Myicons file → Fluid Icons name (admin only; keep it private).
 - `scripts/test_picker.py`: builds, starts the app and tests it end to end in a headless browser. With `--url` it tests a deployed app.
 - `scripts/set_admin_password.py`: sets a new admin password (from `ADMIN_PW`) in `.env.local` and Vercel, printing nothing secret.
-- `scripts/fill_icons.py`, `figma/`: filled versions from line icons; building Fluid Icons sets from picker SVG downloads (see claude/figma-ds/icon-build/README.md in the Project).
+- `scripts/fill_icons.py`, `figma/`: filled versions from line icons; building Fluid Icons sets from the picker's copied names (`figma/names-to-figma.py`) or SVG downloads (`figma/svg-to-figma.py`); see `figma/README.md`.
 - `docs/design/`: the design reference (boards and values).
 - `page/`: the old static page, kept as the reference until Vercel works. `scripts/make_lock.py` makes its `lock.json`.
 
