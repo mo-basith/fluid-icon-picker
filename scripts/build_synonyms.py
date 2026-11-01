@@ -7,9 +7,17 @@ Two sources, merged:
      and to words whose commonest meaning is the shared one (so "check" the cheque never pairs with "check" the tick);
   2. a curated travel and corporate-travel set (CURATED below). Curated words need not appear on any icon:
      people type words like "accommodation" that no icon is called.
-DENY removes pairs that would mislead. The result is written as {"groups": [[word, ...], ...]}; the search
-treats every group as one meaning. Read the printed summary and the groups before committing a new file."""
+DENY removes pairs that would mislead. The result is written as {"groups": [{"words": [word, ...], "lead": [word, ...]}, ...]};
+the search treats every group as one meaning. A group may name one or two LEAD words (use `L(words, lead)` below): icons whose
+file name holds a lead word rank with whole-word name hits for any other word of the group, instead of below them, so a search
+for "email" can put the plain "mail" icon among the names that say "email". Read the printed summary and the groups before
+committing a new file."""
 import sys, os, re, json, collections
+
+def L(words, lead):
+    """An alias group with lead words (each must be one of the group's words)."""
+    assert lead and len(lead) <= 2 and all(w in words for w in lead), (words, lead)
+    return {'words': words, 'lead': lead}
 
 D = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -30,10 +38,10 @@ CURATED = [
     ['wallet', 'purse'],
     ['invoice', 'bill', 'receipt'],
     ['policy', 'rule', 'shield', 'compliance'],
-    ['approve', 'approval', 'check', 'checkmark', 'tick'],
-    ['location', 'pin', 'map', 'place'],
+    L(['approve', 'approval', 'check', 'checkmark', 'tick'], ['checkmark']),
+    L(['location', 'pin', 'map', 'place', 'map pin'], ['pin']),
     ['calendar', 'date', 'schedule'],
-    ['time', 'clock'],
+    L(['time', 'clock', 'timer'], ['timer', 'clock']),
 ]
 
 # Everyday interface words, curated by hand because icons name them differently from how people search
@@ -42,14 +50,14 @@ CURATED_UI = [
     ['add', 'plus'],
     ['delete', 'remove', 'trash', 'bin', 'garbage', 'rubbish'],
     ['close', 'dismiss', 'xmark'],
-    ['menu', 'hamburger', 'navigation'],
+    L(['menu', 'hamburger', 'navigation'], ['menu']),
     ['filter', 'funnel'],
     ['search', 'find', 'magnifier', 'magnifying'],
     ['setting', 'gear', 'cog', 'preference'],
     ['notification', 'bell', 'alert'],
-    ['mail', 'email', 'envelope'],
+    L(['mail', 'email', 'envelope'], ['mail', 'envelope']),
     ['home', 'house'],
-    ['edit', 'pencil', 'pen'],
+    L(['edit', 'pencil', 'pen'], ['pencil']),
     ['favorite', 'favourite', 'heart', 'like'],
     ['warning', 'error', 'caution', 'danger', 'alert'],
     ['back', 'previous', 'backward'],
@@ -61,9 +69,7 @@ CURATED_UI = [
     # words people type for things that icons name differently
     ['people', 'group', 'team'],
     ['restaurant', 'fork', 'knife', 'cutlery', 'dining'],
-    ['time', 'timer'],
-    ['print', 'printer'],
-    ['location', 'pin', 'map pin'],
+    L(['print', 'printer'], ['printer']),
     ['price', 'cost', 'fare', 'fee'],
     ['discount', 'offer', 'coupon', 'voucher', 'promo'],
     ['security', 'safety', 'protection', 'protect', 'secure'],
@@ -127,25 +133,26 @@ def draft(freq, min_icons=2, max_rank=2, max_senses=12):
 def main():
     freq = vocabulary()
     d = draft(freq)
-    curated = [list(dict.fromkeys(g)) for g in CURATED + CURATED_UI]
-    cur_words = [set(sing(w) for w in g) for g in curated]
+    curated = [g if isinstance(g, dict) else {'words': g} for g in CURATED + CURATED_UI]
+    for g in curated: g['words'] = list(dict.fromkeys(g['words']))
+    cur_words = [set(sing(w) for w in g['words']) for g in curated]
     out, why = [], []
-    for g in curated: out.append(list(g)); why.append('curated')
+    for g in curated: out.append(g); why.append('curated')
     dropped = 0
     for g, syn in sorted(d.items()):
         gs = set(g)
         if any(gs <= cw for cw in cur_words):     # already covered by a curated group
             dropped += 1; continue
-        out.append(list(g)); why.append(syn)
-    json.dump({'groups': out}, open(D + '/scripts/synonyms.json', 'w'), indent=0, ensure_ascii=False)
+        out.append({'words': list(g)}); why.append(syn)
     # the file is one group per line so a diff shows exactly which meanings changed
     txt = '{"groups": [\n' + ',\n'.join(json.dumps(g, ensure_ascii=False) for g in out) + '\n]}\n'
     open(D + '/scripts/synonyms.json', 'w').write(txt)
-    allw = {w for g in out for w in g}
-    inv = {sing(w) for g in out for w in g if freq.get(sing(w), 0)}
-    print(f'groups: {len(out)} ({len(CURATED)} curated travel, {len(CURATED_UI)} curated UI, {len(out) - len(curated)} from WordNet, {dropped} WordNet groups already covered by a curated one)')
+    allw = {w for g in out for w in g['words']}
+    inv = {sing(w) for g in out for w in g['words'] if freq.get(sing(w), 0)}
+    led = sum(1 for g in out if 'lead' in g)
+    print(f'groups: {len(out)} ({len(CURATED)} curated travel, {len(CURATED_UI)} curated UI, {len(out) - len(curated)} from WordNet, {led} with lead words, {dropped} WordNet groups already covered by a curated one)')
     print(f'words: {len(allw)} distinct, {len(inv)} of them appear on icons')
-    unseen = sorted({w for g in curated for w in g if not all(freq.get(sing(x), 0) for x in w.split())})
+    unseen = sorted({w for g in curated for w in g['words'] if not all(freq.get(sing(x), 0) for x in w.split())})
     print('curated words on no icon (kept: people still type them):', unseen)
 
 if __name__ == '__main__':

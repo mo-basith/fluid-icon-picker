@@ -1,13 +1,18 @@
 import { TRAVEL } from './constants';
 import type { Cat, Role, Row } from './types';
 
-/** Alias groups: each inner list is words (or short phrases) that mean the same thing. See scripts/synonyms.json. */
-export type SynonymGroups = string[][];
+/**
+ * Alias groups: words (or short phrases) that mean the same thing. See scripts/synonyms.json.
+ * `lead` (one or two of the words) names the plain icons: an icon whose file name holds a lead word ranks with the
+ * whole-word name hits for any other word of the group.
+ */
+export interface SynonymGroup { words: string[]; lead?: string[] }
+export type SynonymGroups = SynonymGroup[];
 
 /**
  * How a word matched, best first. A higher tier always outranks a lower one; within a tier, name beats tag.
  *   1 the word, whole, in the icon's name      2 the word, whole, in its tags
- *   3 an alias of the word                     4 the start of the word being typed (3+ letters)
+ *   3 an alias of the word (a lead alias is tier 1, level with names)   4 the start of the word being typed (3+ letters)
  *   5 a typo of the word, and its aliases
  */
 /** Within a tier, a little extra (always under 2, the smallest gap between tiers) puts the best icon first. */
@@ -16,6 +21,7 @@ const BONUS = {
   CLOSE: 0.6,   // for an alias: its neighbours in the group count as closer than words further along
   PLAIN: 0.3,   // a short name: "car" before "car-charging-station-pin"
   COVER: 0.1,   // per alias word the icon also matches (up to 3)
+  LEAD: -0.1,   // a lead alias's icon sits just behind a name that is exactly the word, and level with or ahead of longer names
 };
 const W = {
   NAME: 100, TAG: 60,
@@ -89,9 +95,11 @@ export function createSearch(rows: Row[], cats: Cat[], groups: SynonymGroups = [
   // alias index: normalised entry -> the groups it is in; and how to show an entry
   const groupsOf = new Map<string, number[]>();
   const shown = new Map<string, string>();
+  const leads: string[][] = [];
   const members: string[][] = groups.map((g, gi) => {
     const keys: string[] = [];
-    for (const raw of g) {
+    leads[gi] = (g.lead || []).map(norm);
+    for (const raw of g.words) {
       const k = norm(raw);
       if (!k || keys.includes(k)) continue;
       keys.push(k);
@@ -147,21 +155,33 @@ export function createSearch(rows: Row[], cats: Cat[], groups: SynonymGroups = [
     }
 
     // 3: aliases
-    const alias = (key: string, wn: number, wt: number) => {
+    const alias = (key: string, wn: number, wt: number, lead = false) => {
       for (const gi of groupsOf.get(key) || []) {
         const at = members[gi].indexOf(key);
+        if (lead && !leads[gi].includes(key)) {
+          // lead words: icons named after them (in the file name) are as good as the word itself, just behind an exact name.
+          // A lead word searched for already points at its own plain icons, so it pulls in no other lead.
+          for (const m of leads[gi]) {
+            if (m === key) continue;
+            const before = out.size;
+            put([...entryHits(m).n].filter(i => inStem(i, m)), W.NAME + BONUS.LEAD, m);
+            for (const i of entryHits(m).any) cover.set(i, (cover.get(i) || 0) + 1);
+            if (out.size > before) { const d = shown.get(m)!; if (!used.includes(d)) used.push(d); }
+          }
+        }
         for (const m of members[gi]) {
           if (m === key) continue;
           const h = entryHits(m);
           const before = out.size;
           const close = BONUS.CLOSE / (1 + Math.abs(members[gi].indexOf(m) - at));
           put(h.n, wn, m, close); put(h.any, wt, undefined, close);
-          for (const i of h.any) cover.set(i, (cover.get(i) || 0) + 1);
+          // two lead words (clock, timer) are different plain icons, not more of the same: an icon with both is no closer to either
+          if (!(leads[gi].includes(key) && leads[gi].includes(m))) for (const i of h.any) cover.set(i, (cover.get(i) || 0) + 1);
           if (out.size > before) { const d = shown.get(m)!; if (!used.includes(d)) used.push(d); }
         }
       }
     };
-    alias(u.key, W.ALIAS_NAME, W.ALIAS_TAG);
+    alias(u.key, W.ALIAS_NAME, W.ALIAS_TAG, !u.phrase);   // a phrase ("map pin") asks for something more exact than a lead's plain icon
 
     // 4: the start of the word being typed (the last word of the query only)
     let prefixed = false;
