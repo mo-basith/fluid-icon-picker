@@ -26,6 +26,13 @@ This folder is a copy for building and checking the app. A design change happens
 - **Lock screen and Wrong password:** the subtitle now reads "For the PYT design team."
 - **Unchanged:** the lock screen layout, wrong password, no results, header, category menu, picked card, sizes, download menu and colours.
 
+## Team view actions (changed 1 Nov), board 6 "Icon picked · team"
+- **Main button:** **Download SVG · 24**, with a download icon. One click saves the 24 SVG in currentColor (`<file>-24.svg`) and needs no menu.
+- **Second row:** **More formats ▾** (the same two-column download menu: SVG and PNG at every size, plus the zip) and **+ Add to tray**.
+- **Copy name:** a quiet text button under the actions, reading "Copy name to request it for Fluid Icons". #A3A3A3, 13/18, weight 500, no box, centred. It copies `category/file-name` and shows the same toast.
+- **The C key** still copies the name for everyone.
+- **Admin is unchanged:** Copy name stays the main button, with Download ▾ and Add to tray below it.
+
 ## Font (changed 1 Nov): Geist and Geist Mono
 - **Geist** replaces Manrope everywhere, in the same sizes and weights (500/600/700, 11–20 px).
 - **Geist Mono** is used for things that are code or file names:
