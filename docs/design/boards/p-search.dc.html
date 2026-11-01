@@ -53,7 +53,7 @@
 <button style="height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #A3A3A3; font-size: 14px; font-weight: 600">12</button>
 </div>
 </div>
-<div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 14px; line-height: 20px; font-weight: 500; color: #A3A3A3"><span>30 icons for “luggage”, also matching <span style="color: #FAFAFA; font-weight: 600">baggage</span> and <span style="color: #FAFAFA; font-weight: 600">suitcase</span> · Travel first</span><a href="#" style="flex: none; font-weight: 600">Clear search</a></div>
+<div style="display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #A3A3A3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #FAFAFA; font-weight: 600">30 icons</span><span>· also baggage, suitcase</span></div>
 <div role="group" aria-label="Narrow by category" style="display: flex; flex-wrap: wrap; gap: 8px">
 <sc-for list="{{groups}}" as="g" hint-placeholder-count="5">
 <button style="height: 32px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border: 1px solid {{g.edge}}; border-radius: 9999px; background: {{g.bg}}; color: {{g.fg}}; font-size: 14px; line-height: 20px; font-weight: 600">{{g.label}}<span style="font-weight: 500; color: {{g.countFg}}">{{g.count}}</span></button>

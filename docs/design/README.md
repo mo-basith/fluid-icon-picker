@@ -26,6 +26,14 @@ This folder is a copy for building and checking the app. A design change happens
 - **Lock screen and Wrong password:** the subtitle now reads "For the PYT design team."
 - **Unchanged:** the lock screen layout, wrong password, no results, header, category menu, picked card, sizes, download menu and colours.
 
+## Search count line (changed 1 Nov, later the same day)
+- **One quiet line, no wrapping:** **"30 icons"** (#FAFAFA 600), then "· also baggage, suitcase" (#A3A3A3 500), both 14/20. The alias words are not bold.
+- **Alias words:** show at most 3, then "+N" (e.g. "· also plane, airplane, aircraft +1"). With no alias words, show the count only.
+- **Removed:** "for “query”", "Travel first" and the "Clear search" link. The × in the field and Esc clear the search.
+- **Either word:** when no icon matches all the words and the list shows icons for any of them, the line reads "No icon has both words · showing either". Same style, with the count in front.
+- **The line is one line high:** it cuts with "…" rather than wrapping.
+- **Unchanged:** the chips row below and the empty state, which keeps its Clear search button.
+
 | # | Board | Render | Source |
 |---|---|---|---|
 | 1 | Locked | boards/p-lock.png | boards/p-lock.dc.html |
