@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { SIZES, STROKE, fmtN } from '@/lib/constants';
 import { Unauthorized, copyText, getJson, store } from '@/lib/client';
 import { fileSvg, pngOf, save, zip } from '@/lib/files';
@@ -137,12 +137,12 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
   /* ---------- the list on screen ---------- */
   const qq = q.trim();
   const view = useMemo(() => {
-    if (!ready || !search) return { list: [] as number[], full: [] as number[], used: [] as string[], chip: -1 };
-    if (!qq) return { list: cat === -1 ? browseAll : browseAll.filter(i => rows[i].c === cat), full: [], used: [], chip: -1 };
-    const { list: full, used } = search.run(qq, cat, role, fluid);
+    if (!ready || !search) return { list: [] as number[], full: [] as number[], used: [] as string[], chip: -1, parts: 0, matchAll: 0 };
+    if (!qq) return { list: cat === -1 ? browseAll : browseAll.filter(i => rows[i].c === cat), full: [], used: [], chip: -1, parts: 0, matchAll: 0 };
+    const { list: full, used, parts, matchAll } = search.run(qq, cat, role, fluid);
     let chip = chipCat;
     if (cat === -1 && chip >= 0 && !full.some(i => rows[i].c === chip)) chip = -1;
-    return { list: chip >= 0 ? full.filter(i => rows[i].c === chip) : full, full, used, chip };
+    return { list: chip >= 0 ? full.filter(i => rows[i].c === chip) : full, full, used, chip, parts, matchAll };
   }, [ready, search, qq, cat, chipCat, role, fluid, browseAll, rows]);
   const list = view.list;
 
@@ -332,15 +332,13 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
     }
     const full = view.full;
     if (!full.length) return { line: null, chips: null };
-    const also = view.used.length ? <>, also matching {view.used.slice(0, 4).map((u, i, a) => (
-      <Fragment key={u}>{i > 0 ? (i === a.length - 1 ? ' and ' : ', ') : ''}<b>{u}</b></Fragment>))}</> : null;
-    const hasT = full.some(i => isTravel(rows[i].c)), hasO = full.some(i => !isTravel(rows[i].c));
-    const where = cat >= 0 ? ` in ${cats[cat].name}` : '';
-    const line = (
-      <>
-        <span>{fmtN(full.length)} icon{full.length === 1 ? '' : 's'} for “{qq}”{where}{also}{cat < 0 && hasT && hasO ? ' · Travel first' : ''}</span>
-        <button className="link" data-act="clearq" onClick={() => clearSearch(true)}>Clear search</button>
-      </>
+    // one quiet line: the count, then at most three alias words and how many more there were
+    const shown = view.used.slice(0, 3), more = view.used.length - shown.length;
+    const either = view.parts > 1 && view.matchAll === 0;
+    const line = either ? (
+      <span className="cl"><b>No icon has {view.parts === 2 ? 'both' : `all ${view.parts}`} words</b> · showing {view.parts === 2 ? 'either' : 'any'}</span>
+    ) : (
+      <span className="cl"><b>{fmtN(full.length)} icon{full.length === 1 ? '' : 's'}</b>{shown.length ? ` · also ${shown.join(', ')}${more > 0 ? ` +${more}` : ''}` : ''}</span>
     );
     if (cat >= 0) return { line, chips: null };
     const by = new Map<number, number>();

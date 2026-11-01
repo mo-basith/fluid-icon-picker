@@ -50,23 +50,24 @@ ICONS, CATS, FLUID_LIST, FLUID_IN_ARROWS, CHUNKS = 15542, 85, 77, 8, 27
 COUNT_LINE = 'Myicons v1.35 · 15,542 icons'
 WRONG_HINT = 'That’s not the team password. Ask Nino for it.'
 SESSION_COOKIE = 'iconpicker_session'
-# query -> (icons found, first five names as admin sees them, the "also matching" words)
+# query -> (icons found, first five names as admin sees them, the first three alias words the count line shows)
 SEARCH = {
     'luggage': (37, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['baggage', 'suitcase', 'trolley']),
     'lock': (245, ['interface-essential-188', 'shield-protected-checkmark.1', 'lock', 'lock-2', 'lock.1'], []),
-    'lugage': (37, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['luggage', 'baggage', 'suitcase', 'trolley']),
-    'flight seat': (0, [], ['plane', 'airplane', 'aircraft', 'air']),
+    'lugage': (37, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['luggage', 'baggage', 'suitcase']),
+    'flight seat': (-1, ['seat', 'airplane-plane-big', 'airplane-sky-flight', 'plane-flight-canceled', 'plane-flight-checkmark'], ['plane', 'airplane', 'aircraft']),   # no icon has both words, so the line says that instead of a count; the page finds 92 with either word
     'zeppelin': (0, [], []),
     'refund': (22, ['basket-refund', 'basket-refund.1', 'recipe-refund', 'store-refund', 'buyer-bag-refund'], ['money back', 'return', 'cancel']),
     'cab': (134, ['car.2', 'taxi', 'car-taxi', 'car', 'car.1'], ['taxi', 'car']),
-    'suitcase work job': (7, ['suitcase-work-job', 'suitcase-job-work-checkmark', 'suitcase-work-job-document', 'suitcase-work-job-document-group', 'suitcase-work-job-mail-group'], ['luggage', 'baggage', 'trolley']),
+    'suitcase work job': (45, ['suitcase-work-job', 'suitcase-job-work-checkmark', 'suitcase-work-job-document', 'suitcase-work-job-document-group', 'suitcase-work-job-mail-group'], ['luggage', 'baggage', 'trolley']),
     'bag': (302, ['travel-03', 'baggage-bags', 'bag-shopping', 'bag-shopping-2', 'bag-shopping.1'], []),
-    'plane': (58, ['airplane-plane-big', 'plane', 'plane-flight-canceled', 'plane-flight-checkmark', 'airplane-plane-insurance-right-shield'], ['airplane', 'aircraft', 'air', 'airport']),
+    'plane': (58, ['airplane-plane-big', 'plane', 'plane-flight-canceled', 'plane-flight-checkmark', 'airplane-plane-insurance-right-shield'], ['airplane', 'aircraft', 'air']),
     'hotel': (76, ['single-bed.1', 'hotel', 'hotel-single-bed-add', 'hotel-booklet', 'hotel-building'], ['bed', 'room']),
     'user': (272, ['user-profile.10', 'users-07', 'users-09', 'user-1', 'user-2'], ['passenger', 'person']),
     'money back': (22, ['money-banknote-back', 'credit-card-cancel-return-arrow', 'credit-card-cancel-return-arrow-2', 'basket-refund', 'basket-refund.1'], ['refund', 'return', 'cancel']),
     'medal': (27, ['medal', 'award-medal-1', 'certificate-medal', 'certificate-medal-2', 'certificate-medal-3'], []),
 }
+ALSO_TOTAL = {'luggage': 3, 'lugage': 4, 'flight seat': 8, 'refund': 3, 'cab': 2, 'suitcase work job': 3, 'plane': 6, 'hotel': 2, 'user': 2, 'money back': 3}   # alias words the search used; the count line shows 3, then +N
 TEAM_FIRST = {'suitcase work job': ['suitcase-work-job', 'suitcase-job-work-checkmark']}   # team has no Fluid-first ranking
 TEAM_PICK = 'office-work/suitcase-work-job'
 KEY_PICK = 'travel/baggage-checkmark-square'                                  # "luggage", ArrowDown, ArrowRight, Enter
@@ -489,11 +490,38 @@ def desktop(pw, b):
         check(f'search {q!r} finds', n, want_n)
         check(f'search {q!r} first five', first, want_first)
         if want_n:
-            truth(f'search {q!r} names the words it also matched', all(u in line for u in want_used) and (bool(want_used) == ('also matching' in line)), line)
+            total = ALSO_TOTAL.get(q, 0)
+            tail = (' · also ' + ', '.join(want_used) + (f' +{total - 3}' if total > 3 else '')) if total else ''
+            check(f'search {q!r} count line: the count, then up to three alias words', p.inner_text('#line'),
+                  'No icon has both words · showing either' if want_n == -1 else f'{want_n} icon{"" if want_n == 1 else "s"}{tail}')
         else:
             truth(f'search {q!r} shows the empty state', f'No icons match “{q}”' in line, line)
         if q == 'luggage': shot(p, '06-search-luggage')
         if q == 'zeppelin': shot(p, '07-empty')
+    # the quiet count line: "N icons" then "· also a, b, c +N", one line, nothing else
+    p.fill('#q', 'plane'); p.wait_for_timeout(300)
+    line = p.inner_text('#line')
+    truth('count line: no "for “query”", no "Travel first", no Clear search link',
+          'for “' not in line and 'Travel first' not in line and p.locator('#line button, #line a').count() == 0 and 'Clear search' not in line, line)
+    css = p.locator('#line .cl').evaluate("""e => { const b = e.querySelector('b'), c = getComputedStyle(e), cb = getComputedStyle(b);
+        return [cb.color, cb.fontWeight, cb.fontSize, cb.lineHeight, c.color, c.fontWeight, c.fontSize, c.lineHeight, e.getBoundingClientRect().height, c.whiteSpace, c.textOverflow, [...e.children].map(x => x.tagName)]; }""")
+    check('count line: count in #FAFAFA 600, alias words in #A3A3A3 500 and not bold, both 14/20, no wrap, ellipsis', css,
+          ['rgb(250, 250, 250)', '600', '14px', '20px', 'rgb(163, 163, 163)', '500', '14px', '20px', 20, 'nowrap', 'ellipsis', ['B']])
+    cut = p.locator('#line .cl').evaluate("e => { e.style.maxWidth = '120px'; return [e.scrollWidth > e.clientWidth, e.getBoundingClientRect().height]; }")
+    check('count line: too long, it is cut (not wrapped)', cut, [True, 20])
+    p.fill('#q', 'plane'); p.wait_for_timeout(300)
+    # unfinished words and several words
+    fl = p.evaluate("() => [window.__pickerSearch('fligh'), window.__pickerSearch('flight'), window.__pickerTop('fligh').join() === window.__pickerTop('flight').join()]")
+    check('"fligh" finds what "flight" finds (same count, same first twelve)', fl, [54, 54, True])
+    check('a whole word does not pull in the groups of longer words: "car" is not "card"', p.evaluate("window.__pickerSearch('car')"), 769)
+    p.fill('#q', 'zeppelin passport'); p.wait_for_timeout(300)
+    check('two words, none together: the line says so', p.inner_text('#line'), 'No icon has both words · showing either')
+    check('...and the icons with either word are shown', (found(p)[0], 'passport' in [p.locator('.tile').nth(i).get_attribute('aria-label') for i in range(12)]), (-1, True))
+    check('"flight seat": no icon has both, 92 have either', p.evaluate("window.__pickerSearch('flight seat')"), 92)
+    p.fill('#q', 'suitcase work'); p.wait_for_timeout(300)
+    truth('two words with icons that have both: the usual count line', re.match(r'^\d+ icons( · also .*)?$', p.inner_text('#line')) is not None, p.inner_text('#line'))
+    p.fill('#q', 'qwzx'); p.wait_for_timeout(300)
+    truth('the empty state keeps its Clear search button', p.locator('#empty [data-act="clearq"]').is_visible(), '')
     # timing of search alone
     ms = p.evaluate("""() => { const out={}; for (const w of ['bag','plane','hotel','lugage','user','money back']) { const t=performance.now(); const n=window.__pickerSearch(w); out[w]=[n, Math.round((performance.now()-t)*10)/10]; } return out; }""")
     print('page JS search timing ms:', ms)
@@ -656,7 +684,7 @@ def desktop(pw, b):
     p.click('[data-act="searchall"]'); p.wait_for_timeout(300)
     line = p.inner_text('#line').replace('\n', ' | ')
     print('after search all:', line[:120])
-    truth('"Search all icons" searches everything', line.startswith(f'{SEARCH["plane"][0]} icons for “plane”'), line)
+    truth('"Search all icons" searches everything', line.startswith(f'{SEARCH["plane"][0]} icons'), line)
     # clearing the search
     p.click('#clearQ'); p.wait_for_timeout(300)
     check('the x in the search box clears it', (p.input_value('#q'), p.inner_text('#line').split(' · ')[0]), ('', 'All icons'))

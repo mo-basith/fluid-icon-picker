@@ -30,6 +30,9 @@ const W = {
   TYPO_NAME: 10, TYPO_TAG: 8, TYPO_ALIAS: 5,
 };
 
+/** Fewer than this many icons with every word of a query, and icons with some of the words are added. */
+const LOOSE_BELOW = 12;
+
 const sing = (w: string) =>
   w.length > 3 && w.endsWith('ies') ? w.slice(0, -3) + 'y'
   : w.length > 3 && /(ss|x|ch|sh)es$/.test(w) ? w.slice(0, -2)
@@ -77,7 +80,11 @@ function ed1(a: string, b: string): boolean {
   return true;
 }
 
-export interface SearchResult { list: number[]; used: string[] }
+export interface SearchResult {
+  list: number[]; used: string[];
+  /** how many query parts there are (a phrase alias counts as one), and how many icons match every one of them */
+  parts: number; matchAll: number;
+}
 interface Unit { key: string; wordsIn: string[]; phrase: boolean }
 
 export function createSearch(rows: Row[], cats: Cat[], groups: SynonymGroups = []) {
@@ -186,8 +193,19 @@ export function createSearch(rows: Row[], cats: Cat[], groups: SynonymGroups = [
     // 4: the start of the word being typed (the last word of the query only)
     let prefixed = false;
     if (last && !u.phrase && u.key.length >= 3) {
+      const finished: string[] = [];
       for (const [w, vv] of voc) {
-        if (w !== u.key && w.startsWith(u.key)) { put(vv.n, W.PREFIX_NAME); put(vv.t, W.PREFIX_TAG); prefixed = true; }
+        if (w !== u.key && w.startsWith(u.key)) {
+          put(vv.n, W.PREFIX_NAME); put(vv.t, W.PREFIX_TAG); prefixed = true;
+          if (groupsOf.has(w)) finished.push(w);
+        }
+      }
+      // an unfinished word ("fligh") that completes to an alias word brings that word's group, ranked like a typo's aliases.
+      // A whole word ("car") is finished: it does not pull in the groups of "card" and "cart".
+      if (!exact) for (const w of finished) {
+        const before = out.size;
+        alias(w, W.TYPO_ALIAS, W.TYPO_ALIAS);
+        if (out.size > before && !used.includes(w)) used.push(w);
       }
     }
 
@@ -222,30 +240,32 @@ export function createSearch(rows: Row[], cats: Cat[], groups: SynonymGroups = [
   /** Whole words, aliases, the start of a word, typos; names before tags; travel first; admin: Fluid Icons first. */
   function run(q: string, cat: number, role: Role | null, fluid: Record<string, string>): SearchResult {
     const terms = [...new Set(words(q).map(sing))];
-    if (!terms.length) return { list: [], used: [] };
+    if (!terms.length) return { list: [], used: [], parts: 0, matchAll: 0 };
     const us = units(terms);
-    let score: Map<number, number> | null = null;
+    // per icon: how many parts of the query it matches, and the weights added up
+    const sc = new Map<number, number>(), hits = new Map<number, number>();
     const used: string[] = [];
     us.forEach((u, k) => {
       const { out, used: usedHere } = unitHits(u, k === us.length - 1);
       used.push(...usedHere);
-      if (!score) { score = out; return; }
-      const next = new Map<number, number>();
-      for (const [i, w] of score) { const w2 = out.get(i); if (w2) next.set(i, w + w2); }
-      score = next;
+      for (const [i, w] of out) { sc.set(i, (sc.get(i) || 0) + w); hits.set(i, (hits.get(i) || 0) + 1); }
     });
-    const sc = score as unknown as Map<number, number>;
     let list = [...sc.keys()];
     if (cat >= 0) list = list.filter(i => rows[i].c === cat);
+    // icons with every part come first; fewer than LOOSE_BELOW of them, and icons with some of the parts follow,
+    // the more parts the better
+    const matchAll = list.filter(i => hits.get(i) === us.length).length;
+    if (matchAll >= LOOSE_BELOW) list = list.filter(i => hits.get(i) === us.length);
     const adm = role === 'admin';
     list.sort((a, b) => {
       const ra = rows[a], rb = rows[b];
+      const h = hits.get(b)! - hits.get(a)!; if (h) return h;
       if (adm) { const fa = fluid[ra.f] ? 1 : 0, fb = fluid[rb.f] ? 1 : 0; if (fa !== fb) return fb - fa; }
       const d = sc.get(b)! - sc.get(a)!; if (d) return d;
       const ta = isTravel(ra.c) ? 1 : 0, tb = isTravel(rb.c) ? 1 : 0; if (ta !== tb) return tb - ta;
       return ra.f < rb.f ? -1 : ra.f > rb.f ? 1 : 0;
     });
-    return { list, used: [...new Set(used)] };
+    return { list, used: [...new Set(used)], parts: us.length, matchAll };
   }
 
   return { run, isTravel };
