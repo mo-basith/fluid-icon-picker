@@ -55,7 +55,7 @@ SEARCH = {
     'luggage': (37, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['baggage', 'suitcase', 'trolley']),
     'lock': (245, ['interface-essential-188', 'shield-protected-checkmark.1', 'lock', 'lock-2', 'lock.1'], []),
     'lugage': (37, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['luggage', 'baggage', 'suitcase']),
-    'flight seat': (-1, ['seat', 'airplane-plane-big', 'airplane-sky-flight', 'plane-flight-canceled', 'plane-flight-checkmark'], ['plane', 'airplane', 'aircraft']),   # no icon has both words, so the line says that instead of a count; the page finds 92 with either word
+    'flight seat': (92, ['seat', 'airplane-plane-big', 'airplane-sky-flight', 'plane-flight-canceled', 'plane-flight-checkmark'], ['plane', 'airplane', 'aircraft']),   # no icon has both words: the line says so after the count
     'zeppelin': (0, [], []),
     'refund': (22, ['basket-refund', 'basket-refund.1', 'recipe-refund', 'store-refund', 'buyer-bag-refund'], ['money back', 'return', 'cancel']),
     'cab': (134, ['car.2', 'taxi', 'car-taxi', 'car', 'car.1'], ['taxi', 'car']),
@@ -212,6 +212,15 @@ def figma_names_errors():
         ics = figma_icons(out) if r.returncode == 0 else []
         check('names-to-figma.py: a Fluid name where given, the file name where not', [i['name'] for i in ics], ['luggage', 'travel-04'])
 
+# ---------- fonts: Geist for the page, Geist Mono for names and keys ----------
+def families(p, sel):
+    return p.locator(sel).first.evaluate("e => getComputedStyle(e).fontFamily")
+
+def is_mono(fam): return bool(re.search(r'mono', fam, re.I))
+def is_geist(fam): return bool(re.search(r'geist', fam, re.I)) and not is_mono(fam)
+
+def line_text(p): return re.sub(r'\s+', ' ', p.inner_text('#line')).strip()
+
 # ---------- Look A: compare a screenshot with the design boards ----------
 BOARDS = D + '/docs/design/boards'
 HEX = lambda h: tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
@@ -239,6 +248,7 @@ def compare_to_board(name, board, probes, iou_min=0.95):
     check(f'{name} vs {board}: same size', app.size, ref.size)
     for hx, what in (('#141414', 'cards'), ('#0A0A0A', 'page')):
         a, r = mask(app, hx), mask(ref, hx)
+        a[205:880, 25:288] = False; r[205:880, 25:288] = False   # the category list: it scrolls to the picked category, the board's doesn't
         iou = (a & r).sum() / max(1, (a | r).sum())
         truth(f'{name} vs {board}: the {what} ({hx}) fill the same places (overlap {iou:.3f})', iou >= iou_min, f'{iou:.3f}')
     for hx, y, x0, x1 in probes:
@@ -372,6 +382,8 @@ def desktop(pw, b):
     ctx = b.new_context(base_url=URL, viewport={'width': 1440, 'height': 900}, accept_downloads=True)
     ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=URL)
     p = ctx.new_page(); watch(p)
+    fonts_requested = []
+    p.on('request', lambda r: fonts_requested.append(r.url) if r.resource_type == 'font' else None)
     p.goto(URL); p.wait_for_selector('#pw')
     shot(p, '01-lock')
     check('lock screen subtitle', p.inner_text('.lock .sub'), 'For the PYT design team.')
@@ -415,6 +427,13 @@ def desktop(pw, b):
     print('dots on team view:', dots)
     check('team view shows no Fluid dots', dots, 0)
     check('team view shows no Fluid legend', p.locator('.legend').count(), 0)
+    # Geist for the page, Geist Mono for the keys
+    truth('the page is set in Geist', is_geist(families(p, 'body')) and is_geist(families(p, '#q')) and is_geist(families(p, '.cat')), families(p, 'body'))
+    truth('the keyboard hints are in Geist Mono', all(is_mono(f) for f in p.locator('kbd').evaluate_all("els => els.map(e => getComputedStyle(e).fontFamily)")) and p.locator('kbd').count() == 3)
+    loaded = p.evaluate("[...document.fonts].filter(f => f.status === 'loaded').map(f => f.family)")
+    truth('Geist and Geist Mono are both loaded, and no other web font', any('Mono' in f for f in loaded) and any('Mono' not in f and 'Geist' in f for f in loaded) and all('Geist' in f for f in loaded), str(loaded))
+    check('the fonts come from this server (self-hosted), none from Google',
+          sorted({u.split('/')[2] for u in fonts_requested}) if fonts_requested else [], [URL.split('//')[1]])
     # Look A tiles: the icon only, no box and no name
     t0 = p.locator('.tile').first
     name0 = t0.get_attribute('aria-label')
@@ -427,6 +446,7 @@ def desktop(pw, b):
     t0.hover(); p.wait_for_selector('.tip')
     tip = p.locator('.tip')
     check('hover shows the icon’s name in a tooltip', tip.inner_text(), name0)
+    truth('the tooltip name is in Geist Mono', is_mono(families(p, '.tip')), families(p, '.tip'))
     check('tooltip: #1F1F1F, #2E2E2E edge, #FAFAFA 12/18 text, radius 6',
           tip.evaluate("e => { const c = getComputedStyle(e); return [c.backgroundColor, c.borderTopColor, c.color, c.fontSize, c.lineHeight, c.borderTopLeftRadius, e.getAttribute('role')]; }"),
           ['rgb(31, 31, 31)', 'rgb(46, 46, 46)', 'rgb(250, 250, 250)', '12px', '18px', '6px', 'tooltip'])
@@ -492,8 +512,8 @@ def desktop(pw, b):
         if want_n:
             total = ALSO_TOTAL.get(q, 0)
             tail = (' · also ' + ', '.join(want_used) + (f' +{total - 3}' if total > 3 else '')) if total else ''
-            check(f'search {q!r} count line: the count, then up to three alias words', p.inner_text('#line'),
-                  'No icon has both words · showing either' if want_n == -1 else f'{want_n} icon{"" if want_n == 1 else "s"}{tail}')
+            check(f'search {q!r} count line: the count, then up to three alias words', line_text(p),
+                  '92 icons · No icon has both words · showing either' if q == 'flight seat' else f'{want_n} icon{"" if want_n == 1 else "s"}{tail}')
         else:
             truth(f'search {q!r} shows the empty state', f'No icons match “{q}”' in line, line)
         if q == 'luggage': shot(p, '06-search-luggage')
@@ -503,11 +523,11 @@ def desktop(pw, b):
     line = p.inner_text('#line')
     truth('count line: no "for “query”", no "Travel first", no Clear search link',
           'for “' not in line and 'Travel first' not in line and p.locator('#line button, #line a').count() == 0 and 'Clear search' not in line, line)
-    css = p.locator('#line .cl').evaluate("""e => { const b = e.querySelector('b'), c = getComputedStyle(e), cb = getComputedStyle(b);
-        return [cb.color, cb.fontWeight, cb.fontSize, cb.lineHeight, c.color, c.fontWeight, c.fontSize, c.lineHeight, e.getBoundingClientRect().height, c.whiteSpace, c.textOverflow, [...e.children].map(x => x.tagName)]; }""")
-    check('count line: count in #FAFAFA 600, alias words in #A3A3A3 500 and not bold, both 14/20, no wrap, ellipsis', css,
-          ['rgb(250, 250, 250)', '600', '14px', '20px', 'rgb(163, 163, 163)', '500', '14px', '20px', 20, 'nowrap', 'ellipsis', ['B']])
-    cut = p.locator('#line .cl').evaluate("e => { e.style.maxWidth = '120px'; return [e.scrollWidth > e.clientWidth, e.getBoundingClientRect().height]; }")
+    css = p.locator('#line .cl').evaluate("""e => { const b = e.querySelector('b'), a = e.querySelector('span'), c = getComputedStyle(e), cb = getComputedStyle(b), ca = getComputedStyle(a);
+        return [cb.color, cb.fontWeight, cb.fontSize, cb.lineHeight, ca.color, ca.fontWeight, ca.fontSize, ca.lineHeight, e.getBoundingClientRect().height, c.whiteSpace, ca.textOverflow, [...e.children].map(x => x.tagName), c.columnGap]; }""")
+    check('count line: count in #FAFAFA 600, alias words in #A3A3A3 500 and not bold, both 14/20, one line, ellipsis', css,
+          ['rgb(250, 250, 250)', '600', '14px', '20px', 'rgb(163, 163, 163)', '500', '14px', '20px', 20, 'nowrap', 'ellipsis', ['B', 'SPAN'], '6px'])
+    cut = p.locator('#line .cl').evaluate("e => { e.style.maxWidth = '120px'; const a = e.querySelector('span'); return [a.scrollWidth > a.clientWidth, e.getBoundingClientRect().height]; }")
     check('count line: too long, it is cut (not wrapped)', cut, [True, 20])
     p.fill('#q', 'plane'); p.wait_for_timeout(300)
     # unfinished words and several words
@@ -515,11 +535,11 @@ def desktop(pw, b):
     check('"fligh" finds what "flight" finds (same count, same first twelve)', fl, [54, 54, True])
     check('a whole word does not pull in the groups of longer words: "car" is not "card"', p.evaluate("window.__pickerSearch('car')"), 769)
     p.fill('#q', 'zeppelin passport'); p.wait_for_timeout(300)
-    check('two words, none together: the line says so', p.inner_text('#line'), 'No icon has both words · showing either')
-    check('...and the icons with either word are shown', (found(p)[0], 'passport' in [p.locator('.tile').nth(i).get_attribute('aria-label') for i in range(12)]), (-1, True))
+    check('two words, none together: the count, then the line says so', line_text(p), '33 icons · No icon has both words · showing either')
+    check('...and the icons with either word are shown', (found(p)[0], 'passport' in [p.locator('.tile').nth(i).get_attribute('aria-label') for i in range(12)]), (33, True))
     check('"flight seat": no icon has both, 92 have either', p.evaluate("window.__pickerSearch('flight seat')"), 92)
     p.fill('#q', 'suitcase work'); p.wait_for_timeout(300)
-    truth('two words with icons that have both: the usual count line', re.match(r'^\d+ icons( · also .*)?$', p.inner_text('#line')) is not None, p.inner_text('#line'))
+    truth('two words with icons that have both: the usual count line', re.match(r'^\d+ icons( · also .*)?$', line_text(p)) is not None, line_text(p))
     p.fill('#q', 'qwzx'); p.wait_for_timeout(300)
     truth('the empty state keeps its Clear search button', p.locator('#empty [data-act="clearq"]').is_visible(), '')
     # timing of search alone
@@ -546,8 +566,11 @@ def desktop(pw, b):
     clip = p.evaluate('navigator.clipboard.readText()')
     print('toast:', p.inner_text('#toast'), '| clipboard:', clip)
     check('C copies category/file-name', clip, KEY_PICK)
-    check('C shows the toast', p.inner_text('#toast'), f'Copied “{KEY_PICK}”')
+    check('C shows the toast, the name without quotes', re.sub(r'\s+', ' ', p.inner_text('#toast')), f'Copied {KEY_PICK}')
     check('the Copy button says Copied', p.locator('[data-act="copy"]').inner_text(), 'Copied')
+    check('the toast: "Copied" in Geist, the name in Geist Mono at 13 px',
+          (is_geist(families(p, '#toast div')), is_mono(families(p, '#toast .nm')), p.locator('#toast .nm').evaluate("e => getComputedStyle(e).fontSize"), p.inner_text('#toast .nm')), (True, True, '13px', KEY_PICK))
+    truth('the file id line on the picked card is in Geist Mono', is_mono(families(p, 'aside .fid')), families(p, 'aside .fid'))
     shot(p, '09-copied')
     # downloads
     p.click('[data-act="menu"]'); p.wait_for_timeout(200)
@@ -624,6 +647,7 @@ def desktop(pw, b):
     print('tray:', p.locator('aside').inner_text().replace('\n', ' / ')[:300])
     shot(p, '12-tray')
     check('tray title', p.inner_text('aside .head .t'), 'Tray · 4 icons')
+    truth('the file names in the tray rows are in Geist Mono, the categories under them in Geist', is_mono(families(p, '.trow .a')) and is_geist(families(p, '.trow .b')), f'{families(p, ".trow .a")} | {families(p, ".trow .b")}')
     check('tray rows, in the order they were added', [p.locator('.trow .a').nth(i).inner_text() for i in range(p.locator('.trow').count())], PLANE_FIRST4)
     check('tray summary', p.locator('aside .hint').inner_text(),
           'One zip with 24 files: 4 icons, SVG and PNG, at 24, 20 and 16. Copy all names to build them in Fluid Icons from the Figma chat.')
@@ -639,7 +663,7 @@ def desktop(pw, b):
     clip = p.evaluate('navigator.clipboard.readText()')
     print('copy all names:', repr(clip), '| toast:', p.inner_text('#toast'))
     check('Copy all names copies category/file-name, one per line, in tray order', clip, '\n'.join(SLUG[f] for f in PLANE_FIRST4))
-    check('Copy all names toast', p.inner_text('#toast'), 'Copied 4 names')
+    check('Copy all names toast', re.sub(r'\s+', ' ', p.inner_text('#toast')), 'Copied 4 names')
     shot(p, '12b-tray-copied')
     t0 = time.time()
     with p.expect_download(timeout=60000) as dl: p.click('[data-act="zipall"]')
@@ -655,7 +679,7 @@ def desktop(pw, b):
     for f in PLANE_FIRST4[1:]: p.click(f'[data-rm="{f}"]')
     p.click('[data-act="copynames"]'); p.wait_for_timeout(300)
     check('Copy all names with one icon copies that one name', p.evaluate('navigator.clipboard.readText()'), SLUG[PLANE_FIRST4[0]])
-    check('Copy all names with one icon: toast', p.inner_text('#toast'), 'Copied 1 name')
+    check('Copy all names with one icon: toast', re.sub(r'\s+', ' ', p.inner_text('#toast')), 'Copied 1 name')
     # no format picked
     p.click('.pill[data-fmt="svg"]'); p.click('.pill[data-fmt="png"]'); p.wait_for_timeout(150)
     hint, off = p.locator('aside .hint').inner_text(), p.locator('[data-act="zipall"]').is_disabled()
@@ -688,7 +712,7 @@ def desktop(pw, b):
     # clearing the search
     p.click('#clearQ'); p.wait_for_timeout(300)
     check('the x in the search box clears it', (p.input_value('#q'), p.inner_text('#line').split(' · ')[0]), ('', 'All icons'))
-    # Look A against the design boards 3 (browse), 5 (picked) and 11 (tray), as admin at 1440 x 900
+    # Look A and Geist against the design boards 3 (browse), 5 (picked), 8 (copied) and 11 (tray), as admin at 1440 x 900
     def settle(name):
         p.wait_for_timeout(500); p.mouse.move(2, 2); shot(p, name)
     p.click('#allCat'); settle('compare-3-browse')
@@ -696,6 +720,8 @@ def desktop(pw, b):
     p.click('.cat:has-text("Office, Work")'); p.wait_for_timeout(400)
     p.locator('.tile').first.click(); settle('compare-5-picked')
     compare_to_board('compare-5-picked', 'p-picked', [('#262626', 280, 330, 935), ('#FAFAFA', 530, 990, 1400), ('#1F1F1F', 585, 990, 1400)])
+    p.keyboard.press('c'); settle('compare-8-copied')
+    compare_to_board('compare-8-copied', 'p-copied', [('#262626', 280, 330, 935), ('#D4D4D4', 530, 990, 1400), ('#FAFAFA', 93, 500, 940)])
     p.click('[data-act="traytoggle"]')
     p.click('.cat:has-text("Interface, Essential")'); p.wait_for_timeout(400)
     for i in range(3):

@@ -73,7 +73,7 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
   const [copied, setCopied] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [mobile, setMobile] = useState(false);
-  const [toastState, setToastState] = useState<{ msg: string; bad: boolean } | null>(null);
+  const [toastState, setToastState] = useState<{ msg: React.ReactNode; bad: boolean } | null>(null);
 
   const gridApi = useRef<GridApi>(null);
   const qRef = useRef<HTMLInputElement>(null);
@@ -161,7 +161,7 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
 
   /* ---------- small helpers ---------- */
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const toast = useCallback((msg: string, bad = false) => {
+  const toast = useCallback((msg: React.ReactNode, bad = false) => {
     setToastState({ msg, bad });
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastState(null), 2400);
@@ -194,7 +194,7 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
   const copyName = async (i: number) => {
     const name = nameOf(rows[i]);
     if (await copyText(name)) {
-      toast(`Copied “${name}”`);
+      toast(<>Copied <span className="nm">{name}</span></>);
       if (pickedRef.current === i) {
         setCopied(true);
         clearTimeout(copiedTimer.current);
@@ -335,10 +335,11 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
     // one quiet line: the count, then at most three alias words and how many more there were
     const shown = view.used.slice(0, 3), more = view.used.length - shown.length;
     const either = view.parts > 1 && view.matchAll === 0;
+    const count = <b>{fmtN(full.length)} icon{full.length === 1 ? '' : 's'}</b>;
     const line = either ? (
-      <span className="cl"><b>No icon has {view.parts === 2 ? 'both' : `all ${view.parts}`} words</b> · showing {view.parts === 2 ? 'either' : 'any'}</span>
+      <span className="cl">{count}<span>· No icon has {view.parts === 2 ? 'both' : `all ${view.parts}`} words · showing {view.parts === 2 ? 'either' : 'any'}</span></span>
     ) : (
-      <span className="cl"><b>{fmtN(full.length)} icon{full.length === 1 ? '' : 's'}</b>{shown.length ? ` · also ${shown.join(', ')}${more > 0 ? ` +${more}` : ''}` : ''}</span>
+      <span className="cl">{count}{shown.length ? <span>· also {shown.join(', ')}{more > 0 ? ` +${more}` : ''}</span> : null}</span>
     );
     if (cat >= 0) return { line, chips: null };
     const by = new Map<number, number>();

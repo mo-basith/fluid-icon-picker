@@ -1,8 +1,7 @@
 import type { Metadata, Viewport } from 'next';
-import { Manrope } from 'next/font/google';
+import { GeistSans } from 'geist/font/sans';
+import { GeistMono } from 'geist/font/mono';
 import './globals.css';
-
-const manrope = Manrope({ subsets: ['latin'], weight: ['500', '600', '700'], display: 'swap', variable: '--font-manrope' });
 
 export const metadata: Metadata = {
   title: 'Icon picker',
@@ -13,7 +12,7 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, view
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={manrope.variable}>
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
       <body>{children}</body>
     </html>
   );
