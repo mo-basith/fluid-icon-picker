@@ -8,6 +8,7 @@ export const files = {
   cats: () => path.join(/*turbopackIgnore: true*/ process.cwd(), 'data', 'cats.json'),
   chunk: (k: number) => path.join(/*turbopackIgnore: true*/ process.cwd(), 'data', 'p', `${k}.json`),
   fluid: () => path.join(/*turbopackIgnore: true*/ process.cwd(), 'scripts', 'fluid_list.json'),
+  synonyms: () => path.join(/*turbopackIgnore: true*/ process.cwd(), 'scripts', 'synonyms.json'),
 };
 
 /** Send one JSON file, with a validator so the browser can revalidate instead of re-downloading. */

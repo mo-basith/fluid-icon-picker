@@ -24,6 +24,14 @@ Private team tool: a Next.js app (App Router, TypeScript) for Vercel. The passwo
 - Nothing from Myicons may be in `public/` or reachable without a login. Icon data is served only by the API routes under `app/api/`, each of which checks the signed cookie and returns 401 without it. The Fluid list (`scripts/fluid_list.json`) goes to the admin cookie only; a team cookie gets 401.
 - A new API route that returns icon data must call `deny()` from `lib/auth.ts` first, and needs a logged-out 401 check in `scripts/test_picker.py`.
 
+## Search
+- `lib/search.ts` is the engine. A word matches, best first: (1) whole word in the name, (2) whole word in the tags, (3) an alias, (4) the start of the word being typed (3+ letters, the last word only), (5) a typo (and its aliases). Plurals count. Within a tier a small bonus (always under 2) puts plain, file-name matches first. Keep that ordering; the weights are in `W` and `BONUS`.
+- Aliases are `scripts/synonyms.json`, groups of words that mean the same thing. It is generated: edit `CURATED`, `CURATED_UI` and `DENY` in `scripts/build_synonyms.py`, run `python3 scripts/build_synonyms.py .` (needs `pip install nltk`), and read the printed summary. Never edit the JSON by hand. Remove any pair that would mislead (add it to `DENY`). It is served by `/api/synonyms` behind the login.
+- Search quality is judged by `scripts/search_eval.json`: queries with icons that must be in the top 12 (asserted), plus `known_weak` (listed, not asserted). When you change the engine or the synonyms, run the tests; if a known-weak query starts passing, move it up. Don't loosen a must-list to make a failure go away: fix the cause or move the query to `known_weak` with a note.
+
+## Layout
+- Panels (nav, main, aside) must clip what scrolls: the grid scrolls inside its card and nothing pokes out. The gaps between the search row, the count line, the chips and the grid are 16 px. The test checks both at 1280×720, 1440×900, 1470×956 and 1920×1080 (`--only layout` runs just that).
+
 ## Deployment (Vercel)
 - Project `fluid-icon-picker` on the personal scope `ba517hs-projects` (the CLI is logged in as `ba517h`), linked to GitHub `mo-basith/fluid-icon-picker` with Git integration. **A push to `main` deploys to production**, so only push when Nino asks.
 - Production env vars (sensitive): TEAM_SALT, TEAM_HASH, ADMIN_SALT, ADMIN_HASH, SESSION_SECRET. The production SESSION_SECRET differs from the local one. Preview deployments get none and sit behind Vercel's Standard Protection; production uses the app's own login.

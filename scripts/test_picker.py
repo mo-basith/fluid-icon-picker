@@ -10,8 +10,10 @@ that the login rate limit kicks in. Logins are paced so the suite stays under th
 Every check prints PASS or FAIL with its expected value; any FAIL (or crash) makes the run exit 1.
 Screenshots go to <workdir>/shots/.
 
-The expected numbers below come from running the original page's own search code (page/index.html) over
-data/ and from data/ itself. When the icon data or the Fluid list changes on purpose, update them here."""
+The numbers below come from data/ and from the search engine (lib/search.ts, with scripts/synonyms.json); the
+search pins were taken from the engine when the alias search went in, so they catch drift, not wrongness.
+Whether the search is any good is judged by scripts/search_eval.json: queries with icons that must be in the top 12.
+When the icon data, the Fluid list or the synonyms change on purpose, update the pins here."""
 import sys, os, re, time, json, socket, shutil, signal, zipfile, subprocess, traceback, urllib.request, collections
 from playwright.sync_api import sync_playwright
 
@@ -21,12 +23,15 @@ ap.add_argument('workdir', nargs='?', default=os.getcwd())
 ap.add_argument('--no-build', action='store_true')
 ap.add_argument('--port', type=int, default=3100)
 ap.add_argument('--url', help='test a deployed app instead of building and starting one')
+ap.add_argument('--only', help='comma-separated sections to run: security,leaks,desktop,phone,layout,rate_limit')
 ap.add_argument('--check-rate-limit', action='store_true', help='also check that /api/login is rate limited (always on with --url)')
 opts = ap.parse_args()
 D = os.path.abspath(opts.workdir)
 BUILD = not opts.no_build
 PORT = opts.port
 REMOTE = bool(opts.url)
+ONLY = set(opts.only.split(',')) if opts.only else None
+want = lambda name: ONLY is None or name in ONLY
 OUT = D + '/shots'
 URL = opts.url.rstrip('/') if REMOTE else f'http://127.0.0.1:{PORT}'
 os.makedirs(OUT, exist_ok=True)
@@ -45,25 +50,25 @@ WRONG_HINT = 'That’s not the team password. Ask Nino for it.'
 SESSION_COOKIE = 'iconpicker_session'
 # query -> (icons found, first five names as admin sees them, the "also matching" words)
 SEARCH = {
-    'luggage': (30, ['travel-03', 'travel-04', 'baggage-add-plus', 'baggage-bags', 'baggage-cart'], ['baggage', 'suitcase']),
-    'lock': (240, ['interface-essential-188', 'shield-protected-checkmark.1', 'bank-lock', 'bank-lock-protection-circle', 'credit-card-lock'], []),
-    'lugage': (30, ['travel-03', 'travel-04', 'baggage-add-plus', 'baggage-bags', 'baggage-cart'], ['luggage', 'baggage', 'suitcase']),
-    'flight seat': (0, [], ['plane', 'airplane', 'chair']),
+    'luggage': (328, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['baggage', 'suitcase', 'bag', 'trolley']),
+    'lock': (245, ['interface-essential-188', 'shield-protected-checkmark.1', 'lock', 'lock-2', 'lock.1'], []),
+    'lugage': (328, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['luggage', 'baggage', 'suitcase', 'bag']),
+    'flight seat': (0, [], ['plane', 'airplane', 'aircraft', 'air']),
     'zeppelin': (0, [], []),
-    'refund': (8, ['credit-card-repeat-refund', 'basket-refund', 'basket-refund.1', 'buyer-bag-refund', 'recipe-refund'], ['money back']),
-    'cab': (97, ['car.2', 'cable-car', 'cable-car.1', 'car', 'car-cargo'], ['taxi', 'car']),
-    'suitcase work job': (7, ['suitcase-job-work-checkmark', 'suitcase-work-job', 'suitcase-work-job-document', 'suitcase-work-job-document-group', 'suitcase-work-job-mail-group'], ['luggage', 'baggage']),
-    'bag': (294, ['travel-03', 'baggage-bags', 'money-bag-checkmark', 'money-bag-percent', 'animal-print-bag'], []),
-    'plane': (48, ['airplane-plane-big', 'airplane-plane-insurance-right-shield', 'plane', 'plane-board-gate-right-arrow', 'plane-boarding-pass'], ['airplane']),
-    'hotel': (53, ['hotel', 'hotel-booklet', 'hotel-building', 'hotel-building-modern', 'hotel-building-tree'], []),
-    'user': (265, ['user-profile.10', 'users-07', 'users-09', 'bank-customer-user', 'bank-ustomer-user'], []),
-    'money back': (1, ['money-banknote-back'], []),
-    'medal': (27, ['animal-print-medal', 'award-medal-1', 'award-medal-1-plus', 'award-medal-1-xmark', 'browser-internet-web-medal-centre'], []),
+    'refund': (22, ['basket-refund', 'basket-refund.1', 'recipe-refund', 'store-refund', 'buyer-bag-refund'], ['money back', 'return', 'cancel']),
+    'cab': (134, ['car.2', 'taxi', 'car-taxi', 'car', 'car.1'], ['taxi', 'car']),
+    'suitcase work job': (7, ['suitcase-work-job', 'suitcase-job-work-checkmark', 'suitcase-work-job-document', 'suitcase-work-job-document-group', 'suitcase-work-job-mail-group'], ['luggage', 'baggage', 'bag', 'trolley']),
+    'bag': (328, ['travel-03', 'baggage-bags', 'bag-shopping', 'bag-shopping-2', 'bag-shopping.1'], ['baggage', 'suitcase', 'trolley']),
+    'plane': (58, ['airplane-plane-big', 'plane', 'plane-flight-canceled', 'plane-flight-checkmark', 'airplane-plane-insurance-right-shield'], ['airplane', 'aircraft', 'air', 'airport']),
+    'hotel': (76, ['single-bed.1', 'hotel', 'hotel-single-bed-add', 'hotel-booklet', 'hotel-building'], ['bed', 'room']),
+    'user': (272, ['user-profile.10', 'users-07', 'users-09', 'user-1', 'user-2'], ['passenger', 'person']),
+    'money back': (22, ['money-banknote-back', 'credit-card-cancel-return-arrow', 'credit-card-cancel-return-arrow-2', 'basket-refund', 'basket-refund.1'], ['refund', 'return', 'cancel']),
+    'medal': (27, ['medal', 'award-medal-1', 'certificate-medal', 'certificate-medal-2', 'certificate-medal-3'], []),
 }
-TEAM_FIRST = {'suitcase work job': ['suitcase-job-work-checkmark', 'suitcase-work-job']}   # team has no Fluid-first ranking
-TEAM_PICK = 'office-work/suitcase-job-work-checkmark'
-KEY_PICK = 'travel/baggage-pin'                                  # "luggage", ArrowDown, ArrowRight, Enter
-PLANE_FIRST4 = ['airplane-plane-big', 'airplane-plane-insurance-right-shield', 'plane', 'plane-board-gate-right-arrow']
+TEAM_FIRST = {'suitcase work job': ['suitcase-work-job', 'suitcase-job-work-checkmark']}   # team has no Fluid-first ranking
+TEAM_PICK = 'office-work/suitcase-work-job'
+KEY_PICK = 'travel/baggage-checkmark-square'                                  # "luggage", ArrowDown, ArrowRight, Enter
+PLANE_FIRST4 = ['airplane-plane-big', 'plane', 'plane-flight-canceled', 'plane-flight-checkmark']   # as admin, who sees Fluid icons first
 FILLED = ('social-medias-rewards/social-medias-rewards-rating-13', 'Medal, Prize, Reward')   # the one icon in "medal" with filled parts
 ALL_SIZES = [24, 20, 16, 32, 12]
 
@@ -165,7 +170,7 @@ def found(p):
     return n, first, line.replace('\n', ' | ')
 
 # ---------- 1. the server: nothing without a login ----------
-DATA_ROUTES = ['/api/session', '/api/index', '/api/cats', '/api/p/0', f'/api/p/{CHUNKS - 1}', '/api/fluid']
+DATA_ROUTES = ['/api/session', '/api/index', '/api/cats', '/api/synonyms', '/api/p/0', f'/api/p/{CHUNKS - 1}', '/api/fluid']
 
 def security(pw, b):
     api = pw.request.new_context(base_url=URL)
@@ -226,6 +231,7 @@ def security(pw, b):
     r = t.get('/api/session'); check('team: /api/session says team', (r.status, r.json().get('role')), (200, 'team'))
     r = t.get('/api/index'); check('team: /api/index returns every icon', (r.status, len(r.json())), (200, ICONS))
     r = t.get('/api/cats'); check('team: /api/cats returns every category', (r.status, len(r.json())), (200, CATS))
+    r = t.get('/api/synonyms'); check('team: /api/synonyms returns the alias groups', (r.status, len(r.json().get('groups', [])) > 40), (200, True))
     check('team: /api/p/0 is 200', t.get('/api/p/0').status, 200)
     check(f'team: /api/p/{CHUNKS - 1} (last chunk) is 200', t.get(f'/api/p/{CHUNKS - 1}').status, 200)
     check(f'team: /api/p/{CHUNKS} is 404', t.get(f'/api/p/{CHUNKS}').status, 404)
@@ -268,6 +274,21 @@ def leaks_local():
                 if 'arrows-diagrams-12' in s or 'baggage-add-plus' in s or 'M0,0H24V24' in s: hits.append(f)
     check('the client bundle has no icon data', hits, [])
 
+# ---------- 3a. search quality: the eval list ----------
+def eval_queries(p):
+    ev = json.load(open(D + '/scripts/search_eval.json'))
+    top = ev['top']
+    got = p.evaluate('([qs, n]) => qs.map(q => window.__pickerTop(q, n))', [[e['q'] for e in ev['queries']], top])
+    truth('the eval list has about 60 queries', 55 <= len(ev['queries']) <= 75, str(len(ev['queries'])))
+    for e, g in zip(ev['queries'], got):
+        missing = [m for m in e['must'] if m not in g]
+        truth(f'search eval {e["q"]!r}: {", ".join(e["must"])} in the top {top}', not missing, f'missing {missing}; the top {top} are {g}')
+    weak = ev.get('known_weak', [])
+    got = p.evaluate('([qs, n]) => qs.map(q => window.__pickerTop(q, n))', [[e['q'] for e in weak], top])
+    fixed = [e['q'] for e, g in zip(weak, got) if all(m in g for m in e['want'])]
+    print(f'known weak (not asserted): {len(weak) - len(fixed)} of {len(weak)} still miss their wanted icons')
+    for e in fixed: print(f'NOTE  known-weak query {e["q"]!r} now passes: move it into "queries" in scripts/search_eval.json')
+
 # ---------- 3. the app on a desktop ----------
 def desktop(pw, b):
     ctx = b.new_context(base_url=URL, viewport={'width': 1440, 'height': 900}, accept_downloads=True)
@@ -309,6 +330,7 @@ def desktop(pw, b):
     check('the login cookie in the browser: secure, SameSite=Lax', (ck['secure'], ck['sameSite']), (True, 'Lax'))
     days = (ck['expires'] - time.time()) / 86400
     truth('the login cookie lasts a year', 364 <= days <= 366, f'{days:.1f} days')
+    eval_queries(p)
     p.fill('#q', 'suitcase work job'); p.wait_for_timeout(300)
     n, first, line = found(p)
     check('team: "suitcase work job" finds', n, SEARCH['suitcase work job'][0])
@@ -514,7 +536,59 @@ def phone(pw, b):
     check('phone: the tray is a bottom sheet too', round(mp.locator('aside').bounding_box()['y'] + mp.locator('aside').bounding_box()['height']), 844)
     m.close()
 
-# ---------- 5. the login rate limit ----------
+# ---------- 5. layout: gaps and overflow at laptop and desktop sizes ----------
+LAYOUT_SIZES = [(1280, 720), (1440, 900), (1470, 956), (1920, 1080)]
+MEASURE = """() => {
+  const box = s => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return {t: b.top, b: b.bottom, l: b.left, r: b.right, shown: getComputedStyle(e).display !== 'none'}; };
+  const main = document.querySelector('main'), mcs = getComputedStyle(main), mb = main.getBoundingClientRect();
+  const out = {gaps: {}, panels: {}, escapes: []};
+  const seq = ['.bar', '#line', '#chips', '#gw'].filter(s => { const b = box(s); return b && b.shown; });
+  for (let i = 1; i < seq.length; i++) out.gaps[seq[i - 1] + ' -> ' + seq[i]] = box(seq[i]).t - box(seq[i - 1]).b;
+  out.mainBottomInset = mb.bottom - box('#gw').b;           // 24 padding + 1 border
+  out.mainPad = [mcs.paddingBottom, mcs.borderBottomWidth, mcs.rowGap, mcs.display, mcs.flexDirection];
+  const gw = document.querySelector('#gw');
+  out.gwOverflowY = getComputedStyle(gw).overflowY; out.gwClient = gw.clientHeight; out.gwScroll = gw.scrollHeight;
+  out.docScroll = [document.documentElement.scrollHeight, innerHeight, document.documentElement.scrollWidth, innerWidth];
+  // what is painted just inside the bottom edge of the card? the card itself, never a tile
+  const hit = document.elementFromPoint((mb.left + mb.right) / 2, mb.bottom - 10);
+  out.hitAtBottom = hit ? (hit.closest('.tile, .row') ? 'TILE' : hit.tagName.toLowerCase()) : null;
+  // anything poking out of its panel, other than what a scroller clips
+  for (const sel of ['nav', 'main', 'aside']) {
+    const p = document.querySelector(sel); if (!p) continue; const pb = p.getBoundingClientRect(); const scroller = sel === 'aside' ? p : null;
+    out.panels[sel] = [Math.round(pb.bottom), Math.round(pb.right)];
+    p.querySelectorAll('*').forEach(e => {
+      const b = e.getBoundingClientRect(); if (!b.width && !b.height) return;
+      const clipper = e.parentElement && e.parentElement.closest('.gridwrap, .navlist, aside');
+      if (clipper && clipper !== e && p.contains(clipper) && clipper !== p) return;      // inside a scroller: clipped by it
+      if (scroller && e !== p) return;
+      if (b.bottom > pb.bottom + 0.5 || b.right > pb.right + 0.5) out.escapes.push(sel + ' > ' + e.tagName.toLowerCase() + '.' + (typeof e.className === 'string' ? e.className : '') + ' by ' + Math.round(Math.max(b.bottom - pb.bottom, b.right - pb.right)));
+    });
+  }
+  return out;
+}"""
+
+def layout(pw, b):
+    login_ctx = b.new_context(base_url=URL); lp = login_ctx.new_page(); lp.goto(URL); lp.wait_for_selector('#pw'); login(lp, TEAM)
+    state = login_ctx.storage_state(); login_ctx.close()
+    for (w, h) in LAYOUT_SIZES:
+        ctx = b.new_context(base_url=URL, viewport={'width': w, 'height': h}, storage_state=state); p = ctx.new_page(); watch(p, f'layout {w}x{h}: ')
+        p.goto(URL); p.wait_for_function('!!window.__pickerReady', timeout=30000); p.wait_for_timeout(700)
+        for st in ('browse', 'search', 'picked'):
+            if st == 'search': p.fill('#q', 'plane'); p.wait_for_timeout(500)
+            if st == 'picked': p.keyboard.press('Enter'); p.wait_for_timeout(500)
+            m = p.evaluate(MEASURE); tag = f'{w}x{h} {st}'
+            print(f'{tag}: gaps {m["gaps"]} | inset below grid {m["mainBottomInset"]} | main {m["mainPad"]} | grid overflow-y {m["gwOverflowY"]} client {m["gwClient"]} scroll {m["gwScroll"]} | page {m["docScroll"]} | bottom edge hit {m["hitAtBottom"]} | escapes {m["escapes"]}')
+            shot(p, f'layout-{w}x{h}-{st}')
+            for k, v in m['gaps'].items(): check(f'{tag}: gap {k} is 16 px', round(v, 1), 16.0)
+            check(f'{tag}: the grid ends 25 px above the card edge (24 padding + 1 border)', round(m['mainBottomInset'], 1), 25.0)
+            check(f'{tag}: the grid scrolls inside the card', m['gwOverflowY'], 'auto')
+            check(f'{tag}: the card, not a tile, is at the bottom edge of the card', m['hitAtBottom'] in ('main', 'div'), True)
+            check(f'{tag}: no element overflows its panel', m['escapes'], [])
+            check(f'{tag}: the page itself does not scroll', (m['docScroll'][0] <= m['docScroll'][1], m['docScroll'][2] <= m['docScroll'][3]), (True, True))
+            if st == 'browse': truth(f'{tag}: the grid has more rows than fit (it scrolls)', m['gwScroll'] > m['gwClient'], f'{m["gwScroll"]} vs {m["gwClient"]}')
+        ctx.close()
+
+# ---------- 6. the login rate limit ----------
 def rate_limit(pw, b):
     """About 10 login attempts a minute per IP. Runs last: it leaves this IP blocked for the rest of the minute."""
     while any(time.time() - t < 61 for t in LOGINS): time.sleep(1)   # let the earlier logins age out of the window
@@ -535,15 +609,16 @@ server = start_server()
 try:
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        section('server: every data route needs the login', security, pw, b)
-        section('nothing from Myicons in public/ or the client bundle, or in git', leaks)
-        section('desktop', desktop, pw, b)
-        section('phone', phone, pw, b)
-        if REMOTE or opts.check_rate_limit: section('login rate limit', rate_limit, pw, b)
+        if want('security'): section('server: every data route needs the login', security, pw, b)
+        if want('leaks'): section('nothing from Myicons in public/ or the client bundle, or in git', leaks)
+        if want('desktop'): section('desktop', desktop, pw, b)
+        if want('phone'): section('phone', phone, pw, b)
+        if want('layout'): section('layout: gaps and overflow at four sizes', layout, pw, b)
+        if (REMOTE or opts.check_rate_limit) and want('rate_limit'): section('login rate limit', rate_limit, pw, b)
         print('\n== console and page errors')
         print('errors:', errs)
         check('no console or page errors', errs, [])
-        check('the only 401s the browser logged are the one wrong password', net401, ['Failed to load resource: the server responded with a status of 401 (Unauthorized)'])
+        if want('desktop'): check('the only 401s the browser logged are the one wrong password', net401, ['Failed to load resource: the server responded with a status of 401 (Unauthorized)'])
         b.close()
 finally:
     if server:

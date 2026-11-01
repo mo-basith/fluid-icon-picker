@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { SIZES, STROKE, fmtN } from '@/lib/constants';
 import { Unauthorized, copyText, getJson, store } from '@/lib/client';
 import { fileSvg, pngOf, save, zip } from '@/lib/files';
-import { createSearch } from '@/lib/search';
+import { createSearch, type SynonymGroups } from '@/lib/search';
 import type { Cat, Chunk, Els, Role, Row } from '@/lib/types';
 import Grid, { type GridApi } from './Grid';
 import SideCard from './SideCard';
@@ -17,7 +17,7 @@ const DEFAULT_FMT: Fmt = { svg: true, png: true };
 const DEFAULT_ZS: Zs = { 24: true, 20: true, 16: true, 32: false, 12: false };
 
 declare global {
-  interface Window { __pickerReady?: boolean; __pickerSearch?: (q: string) => number }
+  interface Window { __pickerReady?: boolean; __pickerSearch?: (q: string) => number; __pickerTop?: (q: string, n?: number) => string[] }
 }
 
 /** Path chunks, fetched on demand and kept. `version` changes when one arrives, so tiles redraw. */
@@ -52,6 +52,7 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
   const [rows, setRows] = useState<Row[]>([]);
   const [cats, setCats] = useState<Cat[]>([]);
   const [fluid, setFluid] = useState<Record<string, string>>({});
+  const [synonyms, setSynonyms] = useState<SynonymGroups>([]);
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState(false); // saved prefs and tray read from this browser
 
@@ -101,13 +102,14 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
     let dead = false;
     (async () => {
       try {
-        const [r, c, f] = await Promise.all([
+        const [r, c, f, syn] = await Promise.all([
           getJson<Row[]>('/api/index'),
           getJson<Cat[]>('/api/cats'),
           role === 'admin' ? getJson<Record<string, string>>('/api/fluid') : Promise.resolve({}),
+          getJson<{ groups: SynonymGroups }>('/api/synonyms'),
         ]);
         if (dead) return;
-        setRows(r); setCats(c); setFluid(f); setReady(true);
+        setRows(r); setCats(c); setFluid(f); setSynonyms(syn.groups); setReady(true);
       } catch (e) {
         if (dead) return;
         if (e instanceof Unauthorized) onLocked();
@@ -125,7 +127,7 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
     const rank = new Map(order.map((c, i) => [c, i]));
     return rows.map((_, i) => i).sort((a, b) => (rank.get(rows[a].c)! - rank.get(rows[b].c)!) || (rows[a].f < rows[b].f ? -1 : 1));
   }, [rows, order]);
-  const search = useMemo(() => (ready ? createSearch(rows, cats) : null), [ready, rows, cats]);
+  const search = useMemo(() => (ready ? createSearch(rows, cats, synonyms) : null), [ready, rows, cats, synonyms]);
 
   // saved tray entries that no longer exist are dropped once the data is here
   useEffect(() => {
@@ -151,8 +153,9 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
   useEffect(() => {
     if (!ready || !search) return;
     window.__pickerSearch = w => search.run(w, -1, role, fluid).list.length;
+    window.__pickerTop = (w, n = 12) => search.run(w, -1, role, fluid).list.slice(0, n).map(i => rows[i].f);
     window.__pickerReady = true;
-  }, [ready, search, role, fluid]);
+  }, [ready, search, rows, role, fluid]);
 
   useEffect(() => { if (ready && window.innerWidth >= 960) qRef.current?.focus({ preventScroll: true }); }, [ready]);
 
