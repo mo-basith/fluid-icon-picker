@@ -26,6 +26,17 @@ This folder is a copy for building and checking the app. A design change happens
 - **Lock screen and Wrong password:** the subtitle now reads "For the PYT design team."
 - **Unchanged:** the lock screen layout, wrong password, no results, header, category menu, picked card, sizes, download menu and colours.
 
+## Font (changed 1 Nov): Geist and Geist Mono
+- **Geist** replaces Manrope everywhere, in the same sizes and weights (500/600/700, 11–20 px).
+- **Geist Mono** is used for things that are code or file names:
+  - the keyboard hints (/ ↵ C);
+  - the file id line at the bottom of the picked card;
+  - the file names in the tray rows;
+  - the icon name inside the "Copied" toast, at 13 px;
+  - the tooltip name on hover (not drawn).
+  The category names under them stay in Geist.
+- Everything else (labels, counts, buttons, sizes) stays in Geist.
+
 ## Search count line (changed 1 Nov, later the same day)
 - **One quiet line, no wrapping:** **"30 icons"** (#FAFAFA 600), then "· also baggage, suitcase" (#A3A3A3 500), both 14/20. The alias words are not bold.
 - **Alias words:** show at most 3, then "+N" (e.g. "· also plane, airplane, aircraft +1"). With no alias words, show the count only.
@@ -64,7 +75,7 @@ This folder is a copy for building and checking the app. A design change happens
 - **Error:** edge #F87171, text #FCA5A5.
 - **Toast:** #FAFAFA, tick #15803D.
 - **On white:** cells #FFFFFF, icon #322F50, labels #1F1F1F / #525252.
-- **Type:** Manrope 500/600/700, 11–20 px.
+- **Type:** Geist 500/600/700, 11–20 px; Geist Mono 500/600 for file names and keys.
 - **Radii:** 4/6/8/10/12/16/full.
 - **Layout:** header padding 16/32; panels 24 padding and gap; side menu 264 wide; detail card 440.
 - **Grid:** 7 columns, 12 gap; tiles 72 high, radius 12.
