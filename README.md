@@ -9,7 +9,7 @@ Not included: the Myicons IconJar export (`myicons/`, paid content, gitignored).
 - `lib/`: search, files (SVG, PNG, zip), the signed session, and server data access.
 - `data/`: `index.json`, `cats.json` and `p/*.json`. Served only through the API, never from `public/`.
 - `scripts/build_data.py [workdir] [out]`: cleans the IconJar SVGs (unzipped to `<workdir>/myicons/jar`) into `data/` (out defaults to `<workdir>/data`).
-- `scripts/synonyms.json`: alias groups for the search, built by `scripts/build_synonyms.py` (WordNet draft + curated travel and UI sets, minus a deny list).
+- `scripts/synonyms.json`: alias groups for the search, built by `scripts/build_synonyms.py` (WordNet draft + curated travel and UI sets, minus a deny list; a group may name lead words that rank with name hits).
 - `scripts/search_eval.json`: queries with the icons that must be in their top 12; asserted by the tests.
 - `scripts/fluid_list.json`: Myicons file → Fluid Icons name (admin only; keep it private).
 - `scripts/test_picker.py`: builds, starts the app and tests it end to end in a headless browser. With `--url` it tests a deployed app.

@@ -21,6 +21,7 @@ interface Props {
   onFmt: (f: 'svg' | 'png') => void;
   onSize: (s: number) => void;
   onZip: () => void;
+  onCopyNames: () => void;
   onClear: () => void;
 }
 
@@ -41,7 +42,7 @@ export default function TrayPanel(p: Props) {
   let summary: string;
   if (!n) summary = 'Your tray is empty. Add icons with + Add to tray.';
   else if (!fm.length || !zs.length) summary = 'Pick at least one format and size.';
-  else summary = `One zip with ${files} file${files === 1 ? '' : 's'}: ${n} icon${n === 1 ? '' : 's'}, ${andList(fm.map(f => f.toUpperCase()))}, at ${andList(zs.map(String))}.`;
+  else summary = `One zip with ${files} file${files === 1 ? '' : 's'}: ${n} icon${n === 1 ? '' : 's'}, ${andList(fm.map(f => f.toUpperCase()))}, at ${andList(zs.map(String))}. Copy all names to build them in Fluid Icons from the Figma chat.`;
   const off = !n || !files || p.zipping;
 
   return (
@@ -95,8 +96,11 @@ export default function TrayPanel(p: Props) {
         <button className="main-btn" data-act="zipall" disabled={off} onClick={p.onZip}>
           {p.zipping ? <><span className="spin" />Making the zip…</> : <><Ui n="download" />Download all{n ? ' ' + n : ''}</>}
         </button>
-        <button className="btn" data-act="cleartray" disabled={!n} onClick={p.onClear}>Clear tray</button>
-        <div className="hint">{n && files ? summary : (!n ? 'Download all is off until the tray has icons.' : summary)}</div>
+        <div className="g2">
+          <button className="btn" data-act="copynames" disabled={!n} onClick={p.onCopyNames}>Copy all names</button>
+          <button className="btn" data-act="cleartray" disabled={!n} onClick={p.onClear}>Clear tray</button>
+        </div>
+        <div className="hint">{n && files ? summary : (!n ? 'Download all and Copy all names are off until the tray has icons.' : summary)}</div>
       </div>
     </>
   );

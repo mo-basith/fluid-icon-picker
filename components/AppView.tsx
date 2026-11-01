@@ -203,6 +203,14 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
     } else toast('Couldn’t copy here. The name is ' + name, true);
   };
 
+  // every tray icon's category/file-name, one per line, in tray order
+  const copyTrayNames = async () => {
+    const names = tray.map(f => byStem.get(f)).filter((i): i is number => i !== undefined).map(i => nameOf(rows[i]));
+    if (!names.length) return;
+    if (await copyText(names.join('\n'))) toast(`Copied ${names.length} name${names.length === 1 ? '' : 's'}`);
+    else toast('Couldn’t copy here.', true);
+  };
+
   async function filesFor(r: Row, fm: string[], sizes: readonly number[], folder: boolean) {
     const paths = (await ensure(r.k))[r.f], out: { name: string; data: Uint8Array }[] = [];
     const te = new TextEncoder();
@@ -431,7 +439,7 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
           </main>
           <div className="scrim" id="scrim" hidden={!(mobile && sideOpen)}
             onClick={() => { setTrayOpen(false); setPicked(null); setMenu(false); }} />
-          <aside id="side" aria-label={trayOpen ? 'Tray' : 'Picked icon'} className={!trayOpen && !pickedRow ? 'center' : ''}>
+          <aside id="side" aria-label={trayOpen ? 'Tray' : 'Picked icon'} className={trayOpen ? 'tray' : !pickedRow ? 'center' : ''}>
             {trayOpen ? (
               <TrayPanel stems={tray} byStem={byStemRow} cats={cats} fmt={fmt} zs={zs} zipping={zipping} els={els} ensure={ensureQuiet}
                 onClose={() => setTrayOpen(false)}
@@ -440,6 +448,7 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
                 onFmt={f => setFmt(v => ({ ...v, [f]: !v[f] }))}
                 onSize={s => setZs(v => ({ ...v, [s]: !v[s] }))}
                 onZip={downloadTray}
+                onCopyNames={copyTrayNames}
                 onClear={() => setTray([])} />
             ) : !pickedRow ? (
               <>

@@ -56,7 +56,7 @@ kbd{min-width:20px;height:20px;padding:0 5px;display:inline-flex;align-items:cen
 .count{min-width:20px;height:20px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;border-radius:9999px;background:var(--text);color:var(--page);font-size:12px;font-weight:700}
 
 .body{flex:1;min-height:0;display:flex;gap:24px;padding:24px;padding-left:max(24px,env(safe-area-inset-left));padding-right:max(24px,env(safe-area-inset-right));padding-bottom:max(24px,env(safe-area-inset-bottom))}
-nav{width:264px;flex:none;display:flex;flex-direction:column;padding:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;min-height:0}
+nav{width:264px;flex:none;display:flex;flex-direction:column;gap:4px;padding:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;min-height:0}
 .navlist{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px;margin:0 -12px;padding:0 12px;scrollbar-width:thin;scrollbar-color:var(--raised) transparent}
 .cat{display:flex;align-items:center;justify-content:space-between;gap:12px;height:44px;flex:none;padding:0 12px;border:0;border-radius:10px;background:transparent;color:var(--menu);font-weight:600;text-align:left;width:100%}
 .cat:hover{background:var(--field)}
@@ -93,17 +93,14 @@ main{flex:1;min-width:0;display:flex;flex-direction:column;gap:16px;padding:24px
 
 .gridwrap{flex:1;min-height:0;overflow-y:auto;margin:0 -8px;padding:0 8px;scrollbar-width:thin;scrollbar-color:var(--raised) transparent;outline:0}
 .spacer{position:relative}
-.row{position:absolute;left:0;right:0;display:grid;gap:8px}
-.tile{position:relative;min-width:0;height:84px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px;padding:12px 8px;background:var(--card);border:1px solid var(--line);border-radius:10px;color:var(--text)}
-.tile:hover{background:var(--field)}
+.row{position:absolute;left:0;right:0;display:grid;gap:12px}
+.tile{position:relative;min-width:0;height:72px;display:flex;align-items:center;justify-content:center;background:transparent;border:1px solid transparent;border-radius:12px;color:var(--text);-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .tile .ib{width:32px;height:32px;display:flex;align-items:center;justify-content:center}
-.tile .lb{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:18px;color:var(--muted)}
-.tile.on,.tile.kb{background:var(--raised);border-color:var(--text)}
-.tile.on{background:var(--line)}
-.tile.on .lb,.tile.kb .lb{color:var(--text)}
+.tile.on,.tile.kb{background:var(--line);border-color:var(--text)}
 .tile .fd{position:absolute;top:8px;right:8px}
 .tile .tk{position:absolute;top:6px;right:6px;width:18px;height:18px;display:flex;align-items:center;justify-content:center;border-radius:9999px;background:var(--text);color:var(--page)}
-.loading{display:flex;align-items:center;gap:10px;height:84px;padding:0 16px;border:1px solid var(--line);border-radius:10px;color:var(--muted)}
+.tip{position:fixed;z-index:30;transform:translateY(-100%);max-width:min(320px,calc(100vw - 16px));padding:4px 8px;background:var(--field);border:1px solid var(--raised);border-radius:6px;color:var(--text);font-size:12px;line-height:18px;font-weight:500;text-align:center;overflow-wrap:anywhere;pointer-events:none}
+.loading{display:flex;align-items:center;gap:10px;height:72px;padding:0 16px;border:1px solid var(--line);border-radius:12px;color:var(--muted)}
 .spin{width:16px;height:16px;border:2px solid var(--raised);border-top-color:var(--text);border-radius:50%;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
@@ -115,6 +112,7 @@ main{flex:1;min-width:0;display:flex;flex-direction:column;gap:16px;padding:24px
 .empty .btn{padding:0 20px}
 
 aside{width:440px;flex:none;display:flex;flex-direction:column;gap:24px;padding:24px;background:var(--card);border:1px solid var(--line);border-radius:16px;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--raised) transparent}
+aside.tray{gap:20px}
 aside.center{align-items:center;justify-content:center;gap:12px;text-align:center}
 aside.center .h{font-size:16px;line-height:24px;font-weight:700}
 aside.center .p{max-width:300px;color:var(--muted);text-wrap:balance}
