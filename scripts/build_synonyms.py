@@ -15,7 +15,7 @@ D = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(os.pa
 
 CURATED = [
     ['plane', 'airplane', 'aircraft', 'flight', 'air', 'airport', 'departure', 'arrival'],
-    ['luggage', 'baggage', 'suitcase', 'bag', 'trolley'],
+    ['luggage', 'baggage', 'suitcase', 'trolley'],
     ['hotel', 'stay', 'bed', 'room', 'accommodation'],
     ['cab', 'taxi', 'car', 'ride'],
     ['train', 'rail', 'railway', 'metro'],
@@ -25,7 +25,10 @@ CURATED = [
     ['seat', 'chair'],
     ['pax', 'passenger', 'traveller', 'traveler', 'user', 'person', 'people'],
     ['refund', 'money back', 'return', 'cancel'],
-    ['wallet', 'payment', 'card', 'money', 'cash', 'invoice', 'bill'],
+    ['payment', 'pay', 'card', 'credit card'],
+    ['money', 'cash', 'currency', 'coins'],
+    ['wallet', 'purse'],
+    ['invoice', 'bill', 'receipt'],
     ['policy', 'rule', 'shield', 'compliance'],
     ['approve', 'approval', 'check', 'checkmark', 'tick'],
     ['location', 'pin', 'map', 'place'],
@@ -39,7 +42,7 @@ CURATED_UI = [
     ['add', 'plus'],
     ['delete', 'remove', 'trash', 'bin', 'garbage', 'rubbish'],
     ['close', 'dismiss', 'xmark'],
-    ['menu', 'hamburger'],
+    ['menu', 'hamburger', 'navigation'],
     ['filter', 'funnel'],
     ['search', 'find', 'magnifier', 'magnifying'],
     ['setting', 'gear', 'cog', 'preference'],
@@ -55,7 +58,12 @@ CURATED_UI = [
     ['photo', 'image', 'picture'],
     ['chat', 'message', 'conversation', 'comment'],
     ['phone', 'call'],
-    ['receipt', 'invoice', 'bill'],
+    # words people type for things that icons name differently
+    ['people', 'group', 'team'],
+    ['restaurant', 'fork', 'knife', 'cutlery', 'dining'],
+    ['time', 'timer'],
+    ['print', 'printer'],
+    ['location', 'pin', 'map pin'],
     ['price', 'cost', 'fare', 'fee'],
     ['discount', 'offer', 'coupon', 'voucher', 'promo'],
     ['security', 'safety', 'protection', 'protect', 'secure'],
@@ -72,6 +80,7 @@ DENY = [
     ('function', 'map'), ('icon', 'picture'), ('mixer', 'social'), ('mode', 'style'), ('mountain', 'stack'),
     ('one', 'single'), ('palette', 'pallet'), ('planet', 'satellite'), ('radio', 'wireless'), ('ribbon', 'thread'),
     ('tag', 'ticket'), ('zero', 'zip'), ('aid', 'help'), ('internet', 'net'), ('road', 'route'),
+    ('hamburger', 'burger'), ('auto', 'car'),                           # the menu icon is not the food; "auto" is not "car"
 ]
 
 def sing(w):

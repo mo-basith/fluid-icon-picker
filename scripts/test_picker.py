@@ -50,15 +50,15 @@ WRONG_HINT = 'That’s not the team password. Ask Nino for it.'
 SESSION_COOKIE = 'iconpicker_session'
 # query -> (icons found, first five names as admin sees them, the "also matching" words)
 SEARCH = {
-    'luggage': (328, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['baggage', 'suitcase', 'bag', 'trolley']),
+    'luggage': (37, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['baggage', 'suitcase', 'trolley']),
     'lock': (245, ['interface-essential-188', 'shield-protected-checkmark.1', 'lock', 'lock-2', 'lock.1'], []),
-    'lugage': (328, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['luggage', 'baggage', 'suitcase', 'bag']),
+    'lugage': (37, ['travel-03', 'travel-04', 'baggage-bags', 'baggage-cart', 'baggage-pin'], ['luggage', 'baggage', 'suitcase', 'trolley']),
     'flight seat': (0, [], ['plane', 'airplane', 'aircraft', 'air']),
     'zeppelin': (0, [], []),
     'refund': (22, ['basket-refund', 'basket-refund.1', 'recipe-refund', 'store-refund', 'buyer-bag-refund'], ['money back', 'return', 'cancel']),
     'cab': (134, ['car.2', 'taxi', 'car-taxi', 'car', 'car.1'], ['taxi', 'car']),
-    'suitcase work job': (7, ['suitcase-work-job', 'suitcase-job-work-checkmark', 'suitcase-work-job-document', 'suitcase-work-job-document-group', 'suitcase-work-job-mail-group'], ['luggage', 'baggage', 'bag', 'trolley']),
-    'bag': (328, ['travel-03', 'baggage-bags', 'bag-shopping', 'bag-shopping-2', 'bag-shopping.1'], ['baggage', 'suitcase', 'trolley']),
+    'suitcase work job': (7, ['suitcase-work-job', 'suitcase-job-work-checkmark', 'suitcase-work-job-document', 'suitcase-work-job-document-group', 'suitcase-work-job-mail-group'], ['luggage', 'baggage', 'trolley']),
+    'bag': (302, ['travel-03', 'baggage-bags', 'bag-shopping', 'bag-shopping-2', 'bag-shopping.1'], []),
     'plane': (58, ['airplane-plane-big', 'plane', 'plane-flight-canceled', 'plane-flight-checkmark', 'airplane-plane-insurance-right-shield'], ['airplane', 'aircraft', 'air', 'airport']),
     'hotel': (76, ['single-bed.1', 'hotel', 'hotel-single-bed-add', 'hotel-booklet', 'hotel-building'], ['bed', 'room']),
     'user': (272, ['user-profile.10', 'users-07', 'users-09', 'user-1', 'user-2'], ['passenger', 'person']),
@@ -279,10 +279,12 @@ def eval_queries(p):
     ev = json.load(open(D + '/scripts/search_eval.json'))
     top = ev['top']
     got = p.evaluate('([qs, n]) => qs.map(q => window.__pickerTop(q, n))', [[e['q'] for e in ev['queries']], top])
-    truth('the eval list has about 60 queries', 55 <= len(ev['queries']) <= 75, str(len(ev['queries'])))
+    truth('the eval list has 55 to 90 queries', 55 <= len(ev['queries']) <= 90, str(len(ev['queries'])))
     for e, g in zip(ev['queries'], got):
         missing = [m for m in e['must'] if m not in g]
-        truth(f'search eval {e["q"]!r}: {", ".join(e["must"])} in the top {top}', not missing, f'missing {missing}; the top {top} are {g}')
+        unwanted = [f for f in g[:e.get('avoid_top', top)] if any(f.startswith(a) for a in e.get('avoid', []))]
+        what = ', '.join(e['must']) + (f'; none of {e["avoid"]} in the top {e.get("avoid_top", top)}' if e.get('avoid') else '')
+        truth(f'search eval {e["q"]!r}: {what} in the top {top}', not missing and not unwanted, f'missing {missing}, unwanted {unwanted}; the top {top} are {g}')
     weak = ev.get('known_weak', [])
     got = p.evaluate('([qs, n]) => qs.map(q => window.__pickerTop(q, n))', [[e['q'] for e in weak], top])
     fixed = [e['q'] for e, g in zip(weak, got) if all(m in g for m in e['want'])]
