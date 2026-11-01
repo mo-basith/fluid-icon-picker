@@ -222,14 +222,30 @@ export function createSearch(rows: Row[], cats: Cat[], groups: SynonymGroups = [
     return { out, used };
   }
 
-  /** Split the query into units: a run of words that is an alias phrase ("boarding pass") stays together. */
+  // alias phrases (two or three words), for completing an unfinished last word
+  const phrases = [...groupsOf.keys()].filter(k => k.includes(' ')).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+  /** The alias phrase that the words end in the start of ("travel doc" -> "travel document"), if there is one. */
+  function completion(ws: string[]): string | undefined {
+    const tail = ws[ws.length - 1];
+    if (tail.length < 2) return undefined;
+    const head = ws.slice(0, -1).join(' ') + ' ';
+    return phrases.find(k => k.split(' ').length === ws.length && k.startsWith(head + tail));
+  }
+
+  /**
+   * Split the query into units: a run of words that is an alias phrase ("boarding pass") stays together. When the query's
+   * last words are the start of a phrase ("boarding pa"), the phrase is read as typed in full.
+   */
   function units(terms: string[]): Unit[] {
     const out: Unit[] = [];
     for (let i = 0; i < terms.length;) {
       let took = 0;
       for (let len = Math.min(3, terms.length - i); len >= 2; len--) {
-        const key = terms.slice(i, i + len).join(' ');
-        if (groupsOf.has(key)) { out.push({ key, wordsIn: terms.slice(i, i + len), phrase: true }); took = len; break; }
+        const part = terms.slice(i, i + len);
+        const key = part.join(' ');
+        if (groupsOf.has(key)) { out.push({ key, wordsIn: part, phrase: true }); took = len; break; }
+        const full = i + len === terms.length ? completion(part) : undefined;
+        if (full) { out.push({ key: full, wordsIn: part, phrase: true }); took = len; break; }
       }
       if (!took) { out.push({ key: terms[i], wordsIn: [terms[i]], phrase: false }); took = 1; }
       i += took;

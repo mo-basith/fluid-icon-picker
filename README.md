@@ -13,6 +13,7 @@ Not included: the Myicons IconJar export (`myicons/`, paid content, gitignored).
 - `scripts/search_eval.json`: queries with the icons that must be in their top 12; asserted by the tests.
 - `scripts/fluid_list.json`: Myicons file → Fluid Icons name (admin only; keep it private).
 - `scripts/test_picker.py`: builds, starts the app and tests it end to end in a headless browser. With `--url` it tests a deployed app.
+- `scripts/chrome_probe.py`: measures the layout in real Google Chrome, fresh or with a copy of your own profile, and finds the extension that breaks it (`--bisect`). `scripts/fixtures/extension-normalize.css` is the stylesheet the layout test injects.
 - `scripts/set_admin_password.py`: sets a new admin password (from `ADMIN_PW`) in `.env.local` and Vercel, printing nothing secret.
 - `scripts/fill_icons.py`, `figma/`: filled versions from line icons; building Fluid Icons sets from the picker's copied names (`figma/names-to-figma.py`) or SVG downloads (`figma/svg-to-figma.py`); see `figma/README.md`.
 - `docs/design/`: the design reference (boards and values).

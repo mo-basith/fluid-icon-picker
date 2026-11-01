@@ -26,6 +26,7 @@ ap.add_argument('--no-build', action='store_true')
 ap.add_argument('--port', type=int, default=3100)
 ap.add_argument('--url', help='test a deployed app instead of building and starting one')
 ap.add_argument('--only', help='comma-separated sections to run: security,leaks,desktop,phone,layout,rate_limit')
+ap.add_argument('--no-chrome', action='store_true', help='skip real Google Chrome in the layout test (it fails without Chrome installed)')
 ap.add_argument('--check-rate-limit', action='store_true', help='also check that /api/login is rate limited (always on with --url)')
 opts = ap.parse_args()
 D = os.path.abspath(opts.workdir)
@@ -365,17 +366,74 @@ def eval_queries(p):
     ev = json.load(open(D + '/scripts/search_eval.json'))
     top = ev['top']
     got = p.evaluate('([qs, n]) => qs.map(q => window.__pickerTop(q, n))', [[e['q'] for e in ev['queries']], top])
-    truth('the eval list has 55 to 90 queries', 55 <= len(ev['queries']) <= 90, str(len(ev['queries'])))
+    truth('the eval list has 55 to 110 queries', 55 <= len(ev['queries']) <= 110, str(len(ev['queries'])))
     for e, g in zip(ev['queries'], got):
         missing = [m for m in e['must'] if m not in g]
         unwanted = [f for f in g[:e.get('avoid_top', top)] if any(f.startswith(a) for a in e.get('avoid', []))]
         what = ', '.join(e['must']) + (f'; none of {e["avoid"]} in the top {e.get("avoid_top", top)}' if e.get('avoid') else '')
         truth(f'search eval {e["q"]!r}: {what} in the top {top}', not missing and not unwanted, f'missing {missing}, unwanted {unwanted}; the top {top} are {g}')
+    # an unfinished last word that starts an alias phrase is read as that phrase
+    for part, whole in (('travel doc', 'travel document'), ('boarding pa', 'boarding pass'), ('credit ca', 'credit card')):
+        a, w = p.evaluate('([a, b]) => [window.__pickerTop(a, 50), window.__pickerTop(b, 50)]', [part, whole])
+        check(f'{part!r} reads as {whole!r}: the same top 50', a, w)
+    check('"travel doc" is a short list, not 700 loose matches', p.evaluate("window.__pickerSearch('travel doc')") < 100, True)
     weak = ev.get('known_weak', [])
     got = p.evaluate('([qs, n]) => qs.map(q => window.__pickerTop(q, n))', [[e['q'] for e in weak], top])
     fixed = [e['q'] for e, g in zip(weak, got) if all(m in g for m in e['want'])]
     print(f'known weak (not asserted): {len(weak) - len(fixed)} of {len(weak)} still miss their wanted icons')
     for e in fixed: print(f'NOTE  known-weak query {e["q"]!r} now passes: move it into "queries" in scripts/search_eval.json')
+
+# ---------- team view: the picked card's actions (board 6) ----------
+def team_actions(p):
+    """As team, 1440 x 900, with the browser's own clipboard: Download SVG · 24, More formats, Add to tray, and the quiet
+    Copy name button. Looks at board 6 first (before any toast), then clicks everything."""
+    p.click('#clearQ'); p.click('.cat:has-text("Office, Work")'); p.wait_for_timeout(400)
+    p.locator('.tile').first.click(); p.wait_for_timeout(500); p.mouse.move(2, 2); shot(p, 'compare-6-team')
+    compare_to_board('compare-6-team', 'p-team', [('#262626', 280, 330, 935), ('#FAFAFA', 494, 990, 1400), ('#1F1F1F', 548, 990, 1400)])
+    pick = p.inner_text('aside .fid').split(' · ')[0]; stem = pick.split('/')[1]   # the first icon of Office, Work
+    truth('team: the picked icon is in Office, Work', pick.startswith('office-work/'), pick)
+    acts = p.evaluate("""() => [...document.querySelectorAll('.acts2 button')].map(b => ({act: b.dataset.act, cls: b.className, text: b.innerText.trim().replace(/\\s+/g, ' ')}))""")
+    check('team: the actions are Download SVG · 24, More formats, Add to tray, Copy name to request it',
+          [(a['act'], a['text']) for a in acts], [('dlsvg', 'Download SVG · 24'), ('menu', 'More formats'), ('traytoggle', 'Add to tray'), ('copy', 'Copy name to request it for Fluid Icons')])
+    check('team: Download SVG · 24 is the main button, the next two are not', [a['cls'] for a in acts[:3]], ['main-btn', 'btn', 'btn'])
+    truth('team: Download SVG · 24 has the download icon', p.locator('[data-act="dlsvg"] svg.ui').count() == 1)
+    q = p.locator('[data-act="copy"]')
+    st = q.evaluate("""e => { const c = getComputedStyle(e), b = e.getBoundingClientRect(), a = e.closest('aside').getBoundingClientRect();
+        return {color: c.color, size: c.fontSize, lh: c.lineHeight, weight: c.fontWeight, bg: c.backgroundColor, border: c.borderTopWidth, h: b.height,
+                off: Math.abs((b.left + b.width / 2) - (a.left + a.width / 2)), fam: c.fontFamily}; }""")
+    check('team: the Copy name button is quiet: #A3A3A3, 13/18, weight 500, no box',
+          (st['color'], st['size'], st['lh'], st['weight'], st['bg'], st['border']), ('rgb(163, 163, 163)', '13px', '18px', '500', 'rgba(0, 0, 0, 0)', '0px'))
+    truth('team: the Copy name button is centred in the card', st['off'] <= 1, str(st['off']))
+    truth('team: the Copy name button is in Geist', is_geist(st['fam']), st['fam'])
+    # one click saves the 24 SVG, in currentColor, with no menu
+    with p.expect_download() as dl: p.click('[data-act="dlsvg"]')
+    d = dl.value; path = OUT + '/team-' + d.suggested_filename; d.save_as(path); svg = open(path).read()
+    check('team: Download SVG · 24 saves <file>-24.svg', d.suggested_filename, f'{stem}-24.svg')
+    truth('team: the file is the 24 px SVG in currentColor, stroke 1.5',
+          svg.startswith('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">') and 'stroke-width="1.5"' in svg and 'stroke="currentColor"' in svg and '#322F50' not in svg, svg[:160])
+    check('team: that click opens no menu', p.locator('.menu').count(), 0)
+    # More formats: the same two-column menu
+    p.click('[data-act="menu"]'); p.wait_for_timeout(200)
+    check('team: More formats opens the menu with 5 SVG and 5 PNG sizes plus the zip', p.locator('.menu .mi').count(), 11)
+    shot(p, 'team-more-formats')
+    with p.expect_download() as dl: p.click('.mi[data-dl="png"][data-s="16"]')
+    check('team: a PNG from the menu is <file>-16@2x.png', dl.value.suggested_filename, f'{stem}-16@2x.png')
+    p.click('[data-act="menu"]'); p.wait_for_timeout(150); p.keyboard.press('Escape'); p.wait_for_timeout(150)
+    check('team: Esc closes the menu', p.locator('.menu').count(), 0)
+    # Add to tray
+    p.click('[data-act="traytoggle"]'); p.wait_for_timeout(150)
+    check('team: Add to tray puts it in the tray', (p.inner_text('#trayBtn .count'), p.inner_text('[data-act="traytoggle"]')), ('1', 'Remove from tray'))
+    p.click('[data-act="traytoggle"]'); p.wait_for_timeout(150)
+    check('team: Remove from tray takes it out', (p.locator('#trayBtn .count').count(), p.inner_text('[data-act="traytoggle"]')), (0, 'Add to tray'))
+    # Copy name to request it
+    p.evaluate("navigator.clipboard.writeText('x')")
+    p.click('[data-act="copy"]'); p.wait_for_timeout(300)
+    check('team: Copy name to request it copies category/file-name', p.evaluate('navigator.clipboard.readText()'), pick)
+    check('team: and shows the usual toast', re.sub(r'\s+', ' ', p.inner_text('#toast')), f'Copied {pick}')
+    # the C key copies for everyone
+    p.evaluate("navigator.clipboard.writeText('x')"); p.mouse.move(2, 2); p.keyboard.press('Escape'); p.wait_for_timeout(2600)
+    p.locator('.tile').first.click(); p.wait_for_timeout(300); p.keyboard.press('c'); p.wait_for_timeout(300)
+    check('team: the C key copies the name', (p.evaluate('navigator.clipboard.readText()'), re.sub(r'\s+', ' ', p.inner_text('#toast'))), (pick, f'Copied {pick}'))
 
 # ---------- 3. the app on a desktop ----------
 def desktop(pw, b):
@@ -475,7 +533,8 @@ def desktop(pw, b):
     print('team note:', note)
     check('team note', note, '24, 20 and 16 are Fluid’s sizes. 32 and 12 are extra.')
     check('team: Enter picks the first result', p.inner_text('aside .fid').split(' · ')[0], TEAM_PICK)
-    truth('team does not see Fluid Icons tags', 'Fluid Icons' not in p.inner_text('aside'))
+    truth('team does not see Fluid Icons tags', p.locator('aside .tag', has_text='Fluid Icons').count() == 0)
+    team_actions(p)
     # reload keeps the login (the cookie, not the browser's storage)
     p.reload(); p.wait_for_function('!!window.__pickerReady', timeout=30000)
     print('after reload role:', p.inner_text('#roleBtn'))
@@ -568,6 +627,9 @@ def desktop(pw, b):
     check('C copies category/file-name', clip, KEY_PICK)
     check('C shows the toast, the name without quotes', re.sub(r'\s+', ' ', p.inner_text('#toast')), f'Copied {KEY_PICK}')
     check('the Copy button says Copied', p.locator('[data-act="copy"]').inner_text(), 'Copied')
+    check('admin keeps Copy name as the main button, with Download and Add to tray below it (no team-only buttons)',
+          (p.evaluate("""[...document.querySelectorAll('.acts2 button')].map(b => b.dataset.act)"""), p.locator('.quiet').count(), p.locator('[data-act="menu"]').inner_text().strip()),
+          (['copy', 'menu', 'traytoggle'], 0, 'Download'))
     check('the toast: "Copied" in Geist, the name in Geist Mono at 13 px',
           (is_geist(families(p, '#toast div')), is_mono(families(p, '#toast .nm')), p.locator('#toast .nm').evaluate("e => getComputedStyle(e).fontSize"), p.inner_text('#toast .nm')), (True, True, '13px', KEY_PICK))
     truth('the file id line on the picked card is in Geist Mono', is_mono(families(p, 'aside .fid')), families(p, 'aside .fid'))
@@ -748,6 +810,9 @@ def phone(pw, b):
     mp.goto(URL); mp.wait_for_selector('#pw'); shot(mp, '15-phone-lock')
     login(mp, TEAM)
     mp.wait_for_timeout(700); shot(mp, '16-phone-browse')
+    mp.fill('#q', 'plane'); mp.wait_for_timeout(500); shot(mp, '16b-phone-search')
+    chips_checks(mp, 'phone 390x844 search')
+    mp.fill('#q', ''); mp.mouse.move(2, 2); mp.wait_for_timeout(300)
     over = mp.evaluate('document.documentElement.scrollWidth - innerWidth')
     print('phone overflow x:', over)
     check('phone: no sideways scroll', over, 0)
@@ -807,7 +872,7 @@ MEASURE = """() => {
     out.panels[sel] = [Math.round(pb.bottom), Math.round(pb.right)];
     p.querySelectorAll('*').forEach(e => {
       const b = e.getBoundingClientRect(); if (!b.width && !b.height) return;
-      const clipper = e.parentElement && e.parentElement.closest('.gridwrap, .navlist, aside');
+      const clipper = e.parentElement && e.parentElement.closest('.gridwrap, .navlist, aside, .chipprobe');
       if (clipper && clipper !== e && p.contains(clipper) && clipper !== p) return;      // inside a scroller: clipped by it
       if (scroller && e !== p) return;
       if (b.bottom > pb.bottom + 0.5 || b.right > pb.right + 0.5) out.escapes.push(sel + ' > ' + e.tagName.toLowerCase() + '.' + (typeof e.className === 'string' ? e.className : '') + ' by ' + Math.round(Math.max(b.bottom - pb.bottom, b.right - pb.right)));
@@ -824,18 +889,71 @@ MEASURE = """() => {
   return out;
 }"""
 
+CHIPS = """() => {
+  const row = document.getElementById('chips'); if (!row || row.hidden) return null;
+  const rb = row.getBoundingClientRect(), kids = [...row.children], bs = kids.map(e => e.getBoundingClientRect());
+  const last = kids[kids.length - 1], lb = bs[bs.length - 1];
+  return {h: rb.height, w: rb.width, tops: [...new Set(bs.map(b => Math.round(b.top)))], over: Math.max(...bs.map(b => b.right)) - rb.right,
+          lastAct: last.dataset.act || null, lastText: last.textContent, groups: kids.filter(e => e.dataset.chip && e.dataset.chip !== '-1').length,
+          end: lb.left - 8 - rb.left, moreW: lb.width};
+}"""
+FIXTURE = D + '/scripts/fixtures/extension-normalize.css'
+
+def chips_checks(p, tag):
+    """The chips stay on one line: as many as fit, then "N more" at the end of that line. Opening it may wrap."""
+    c = p.evaluate(CHIPS)
+    if c is None: return truth(f'{tag}: the search has category chips', False, 'no chips row')
+    check(f'{tag}: the chips are one line (one chip high, every chip at the same top)', (c['h'], len(c['tops'])), (32.0, 1))
+    truth(f'{tag}: no chip pokes out of the row', c['over'] <= 0.5, str(c['over']))
+    truth(f'{tag}: the line ends with "N more"', c['lastAct'] == 'morechips' and re.fullmatch(r'\d+ more', c['lastText']) is not None, f'{c["lastAct"]} {c["lastText"]!r}')
+    hidden = int(c['lastText'].split()[0])
+    p.click('[data-act="morechips"]'); p.wait_for_timeout(250)
+    o = p.evaluate("""() => { const row = document.getElementById('chips'), ks = [...row.children].filter(e => e.dataset.chip && e.dataset.chip !== '-1');
+        return {groups: ks.length, widths: ks.map(e => e.getBoundingClientRect().width), fewer: !!row.querySelector('[data-act=lesschips]'), more: !!row.querySelector('[data-act=morechips]')}; }""")
+    check(f'{tag}: "N more" opens every chip, with Fewer at the end', (o['groups'], o['fewer'], o['more']), (c['groups'] + hidden, True, False))
+    nxt = o['widths'][c['groups']]   # the first chip that was folded away
+    truth(f'{tag}: the next chip would not have fitted', c['end'] + 8 + nxt + 8 + c['moreW'] - (8 if hidden == 10 else 0) > c['w'], f'end {c["end"]} + {nxt} + more {c["moreW"]} vs {c["w"]}')
+    last = p.locator('#chips [data-chip]').last
+    last_cat = last.get_attribute('data-chip'); last.click(); p.wait_for_timeout(250)
+    p.click('[data-act="lesschips"]'); p.wait_for_timeout(300)
+    f = p.evaluate("""c => { const row = document.getElementById('chips'), e = row.querySelector('[data-chip="' + c + '"]');
+        if (!e) return null; const b = e.getBoundingClientRect(), r = row.getBoundingClientRect();
+        return {on: e.getAttribute('aria-pressed'), inside: b.right <= r.right + 0.5, tops: [...new Set([...row.children].map(k => Math.round(k.getBoundingClientRect().top)))].length}; }""", last_cat)
+    check(f'{tag}: folded again, the chosen chip is still on the line and pressed', f, {'on': 'true', 'inside': True, 'tops': 1})
+    p.click('#chips [data-chip="-1"]'); p.wait_for_timeout(250)
+
 def layout(pw, b):
+    """Every size, as the browser we ship with (Chromium) and as real Google Chrome with a fresh profile, plain and with
+    an extension's normalize.css added to the page after it loads."""
+    try:
+        chrome = pw.chromium.launch(channel='chrome')
+    except Exception as e:
+        chrome = None
+        truth('real Google Chrome can be launched (install it, or pass --no-chrome)', opts.no_chrome, str(e).splitlines()[0])
+    runs = [('Chromium', b)] + ([(f'Chrome {chrome.version}', chrome)] if chrome else [])
+    for name, br in runs:
+        for inject in (False, True):
+            layout_run(br, f'{name}{" + extension CSS" if inject else ""}', inject)
+    if chrome: chrome.close()
+
+def layout_run(b, label, inject):
     login_ctx = b.new_context(base_url=URL); lp = login_ctx.new_page(); lp.goto(URL); lp.wait_for_selector('#pw'); login(lp, TEAM)
     state = login_ctx.storage_state(); login_ctx.close()
+    css = open(FIXTURE).read()
     for (w, h) in LAYOUT_SIZES:
-        ctx = b.new_context(base_url=URL, viewport={'width': w, 'height': h}, storage_state=state); p = ctx.new_page(); watch(p, f'layout {w}x{h}: ')
+        ctx = b.new_context(base_url=URL, viewport={'width': w, 'height': h}, storage_state=state); p = ctx.new_page(); watch(p, f'layout {label} {w}x{h}: ')
         p.goto(URL); p.wait_for_function('!!window.__pickerReady', timeout=30000); p.wait_for_timeout(700)
+        if inject:
+            p.add_style_tag(content=css); p.wait_for_timeout(200)
+            probe = "(() => { const b = document.createElement('button'); document.body.appendChild(b); const lh = getComputedStyle(b).lineHeight; b.remove(); return lh; })()"
+            truth(f'{label} {w}x{h}: the extension CSS is really applied (a bare button gets line-height 1.15, not "normal")', p.evaluate(probe) != 'normal', p.evaluate(probe))
         for st in ('browse', 'search', 'picked'):
             if st == 'search': p.fill('#q', 'plane'); p.wait_for_timeout(500)
             if st == 'picked': p.keyboard.press('Enter'); p.wait_for_timeout(500)
-            m = p.evaluate(MEASURE); tag = f'{w}x{h} {st}'
+            m = p.evaluate(MEASURE); tag = f'{label} {w}x{h} {st}'
             print(f'{tag}: gaps {m["gaps"]} | inset below grid {m["mainBottomInset"]} | main {m["mainPad"]} | grid overflow-y {m["gwOverflowY"]} client {m["gwClient"]} scroll {m["gwScroll"]} | page {m["docScroll"]} | bottom edge hit {m["hitAtBottom"]} | escapes {m["escapes"]}')
-            shot(p, f'layout-{w}x{h}-{st}')
+            shot(p, f'layout-{label.split()[0].lower()}{"-ext" if inject else ""}-{w}x{h}-{st}')
+            if st == 'search': chips_checks(p, tag)
             for k, v in m['gaps'].items(): check(f'{tag}: gap {k} is 16 px', round(v, 1), 16.0)
             check(f'{tag}: the grid ends 25 px above the card edge (24 padding + 1 border)', round(m['mainBottomInset'], 1), 25.0)
             check(f'{tag}: the grid scrolls inside the card', m['gwOverflowY'], 'auto')

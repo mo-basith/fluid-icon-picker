@@ -117,13 +117,19 @@ export default function SideCard(p: Props) {
         <div className="hint">{note}</div>
       </div>
       <div className="acts2">
-        <button className={'main-btn' + (p.copied ? ' done' : '')} data-act="copy" onClick={p.onCopy}>
-          {p.copied ? <><Ui n="check" />Copied</> : 'Copy name'}
-        </button>
+        {adm ? (
+          <button className={'main-btn' + (p.copied ? ' done' : '')} data-act="copy" onClick={p.onCopy}>
+            {p.copied ? <><Ui n="check" />Copied</> : 'Copy name'}
+          </button>
+        ) : (
+          <button className="main-btn" data-act="dlsvg" onClick={() => p.onDownload('svg', 24)}>
+            <Ui n="download" />Download SVG · 24
+          </button>
+        )}
         <div className="g2">
           <div className="dlwrap">
             <button className="btn" style={{ width: '100%' }} data-act="menu" aria-haspopup="menu" aria-expanded={p.menu} onClick={p.onMenu}>
-              <Ui n="download" />Download<Ui n="chev" />
+              {adm ? <><Ui n="download" />Download</> : 'More formats'}<Ui n="chev" />
             </button>
             {p.menu ? <DlMenu onDownload={p.onDownload} /> : null}
           </div>
@@ -131,6 +137,7 @@ export default function SideCard(p: Props) {
             {p.inTray ? <><Ui n="minus" />Remove from tray</> : <><Ui n="plus" />Add to tray</>}
           </button>
         </div>
+        {adm ? null : <button className="quiet" data-act="copy" onClick={p.onCopy}>Copy name to request it for Fluid Icons</button>}
       </div>
       <div className="fid">{p.nameOf} · {r.x ? 'has filled parts' : 'strokes only'} · 24 box</div>
     </>

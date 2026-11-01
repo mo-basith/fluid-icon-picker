@@ -6,6 +6,7 @@ import { Unauthorized, copyText, getJson, store } from '@/lib/client';
 import { fileSvg, pngOf, save, zip } from '@/lib/files';
 import { createSearch, type SynonymGroups } from '@/lib/search';
 import type { Cat, Chunk, Els, Role, Row } from '@/lib/types';
+import Chips from './Chips';
 import Grid, { type GridApi } from './Grid';
 import SideCard from './SideCard';
 import TrayPanel, { zipPlan } from './TrayPanel';
@@ -324,14 +325,15 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
   const pickedRow = picked != null ? rows[picked] : null;
   const isTravel = (c: number) => !!search && search.isTravel(c);
 
+  const chipNames = useMemo(() => cats.map(c => c.name), [cats]);
   const meta = (() => {
     const legend = adm ? <span className="legend"><span className="dot" />In Fluid Icons</span> : null;
     if (!qq) {
       const name = cat === -1 ? 'All icons' : cats[cat]?.name ?? '';
-      return { line: ready ? <><span>{name} · {fmtN(list.length)} icons</span>{legend}</> : null, chips: null as React.ReactNode };
+      return { line: ready ? <><span>{name} · {fmtN(list.length)} icons</span>{legend}</> : null, chips: [] as [number, number][] };
     }
     const full = view.full;
-    if (!full.length) return { line: null, chips: null };
+    if (!full.length) return { line: null, chips: [] };
     // one quiet line: the count, then at most three alias words and how many more there were
     const shown = view.used.slice(0, 3), more = view.used.length - shown.length;
     const either = view.parts > 1 && view.matchAll === 0;
@@ -341,23 +343,12 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
     ) : (
       <span className="cl">{count}{shown.length ? <span>· also {shown.join(', ')}{more > 0 ? ` +${more}` : ''}</span> : null}</span>
     );
-    if (cat >= 0) return { line, chips: null };
+    if (cat >= 0) return { line, chips: [] };
     const by = new Map<number, number>();
     full.forEach(i => by.set(rows[i].c, (by.get(rows[i].c) || 0) + 1));
     const groups = [...by.entries()].sort((a, b) => b[1] - a[1] || (Number(isTravel(b[0])) - Number(isTravel(a[0]))));
-    if (groups.length < 2) return { line, chips: null };
-    const show = chipsOpen ? groups : groups.slice(0, 3);
-    const chips = (
-      <>
-        <button className={'chip' + (view.chip < 0 ? ' on' : '')} data-chip="-1" aria-pressed={view.chip < 0} onClick={() => setChipCat(-1)}>All<span className="n">{fmtN(full.length)}</span></button>
-        {show.map(([c, n]) => (
-          <button key={c} className={'chip' + (view.chip === c ? ' on' : '')} data-chip={c} aria-pressed={view.chip === c} onClick={() => setChipCat(c)}>{cats[c].name}<span className="n">{n}</span></button>
-        ))}
-        {!chipsOpen && groups.length > 3 ? <button className="chip" data-act="morechips" onClick={() => setChipsOpen(true)}>{groups.length - 3} more</button> : null}
-        {chipsOpen && groups.length > 3 ? <button className="chip" data-act="lesschips" onClick={() => setChipsOpen(false)}>Fewer</button> : null}
-      </>
-    );
-    return { line, chips };
+    if (groups.length < 2) return { line, chips: [] };
+    return { line, chips: groups };
   })();
 
   const none = ready && !!qq && !list.length;
@@ -419,7 +410,7 @@ export default function AppView({ role, onLocked }: { role: Role; onLocked: () =
               </div>
             </div>
             <div className="line" id="line">{meta.line}</div>
-            <div className="chips" id="chips" role="group" aria-label="Narrow by category" hidden={!meta.chips}>{meta.chips}</div>
+            <Chips groups={meta.chips} names={chipNames} total={view.full.length} active={view.chip} open={chipsOpen} onOpen={setChipsOpen} onPick={setChipCat} />
             <Grid api={gridApi} rows={rows} list={list} ready={ready} hidden={none} size={size} role={role} fluid={fluid}
               inTray={inTraySet} picked={picked} kb={kb} els={els} ensure={ensureQuiet} onPick={pick} />
             <div className="empty" id="empty" hidden={!none}>
